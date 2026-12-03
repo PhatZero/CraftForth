@@ -1,0 +1,365 @@
+local _, ns = ...
+local A,M=ns.API,ns.CraftingModel
+local U={}
+ns.UI=U
+local gold={.85,.70,.40}
+local colors={orange={1,.50,.15},yellow={1,.83,.22},green={.40,.80,.42},gray={.58,.62,.65}}
+local filters={"Learned","All","Craftable","Skill-up","Favorites","Unlearned","orange","yellow","green","gray"}
+local sorts={"Name","Difficulty","Craftable"}
+local function tint(fs,c) fs:SetTextColor(unpack(c or {.86,.88,.90})) end
+local function label(parent,template)
+    local fs=parent:CreateFontString(nil,"OVERLAY",template or "GameFontHighlight")
+    fs:SetJustifyH("LEFT"); return fs
+end
+local function bg(frame,r,g,b,a)
+    local t=frame:CreateTexture(nil,"BACKGROUND");t:SetAllPoints();t:SetColorTexture(r,g,b,a or 1);return t
+end
+local function button(parent,text,w,h,fn)
+    local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
+    b:SetSize(w,h or 24);b:SetText(text);b:SetScript("OnClick",fn);return b
+end
+local function coin(c)
+    if c==nil then return "Unknown" end
+    return string.format("%dg %02ds %02dc",math.floor(c/10000),math.floor(c/100)%100,math.floor(c)%100)
+end
+local function itemTooltip(frame,id)
+    frame.itemID=id
+    frame:SetScript("OnEnter",function(self)
+        if self.itemID and GameTooltip then
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..self.itemID)
+            GameTooltip:Show()
+        end
+    end)
+    frame:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+end
+local function settings()
+    if type(ns.db.settings.craftingUI)~="table" then ns.db.settings.craftingUI={} end
+    local s=ns.db.settings.craftingUI
+    if type(s.favorites)~="table" then s.favorites={} end
+    return s
+end
+local function finite(v,default,min,max)
+    if type(v)~="number" or v~=v then return default end
+    return math.max(min,math.min(max,v))
+end
+function U:Message(text) self.status:SetText(text or "") end
+function U:Persist()
+    local s=settings()
+    local _,_,_,x,y=self.frame:GetPoint()
+    s.x=x;s.y=y;s.width=self.frame:GetWidth();s.height=self.frame:GetHeight()
+end
+function U:Native()
+    self.suppress=true
+    self.frame:Hide()
+    -- Never hide or manipulate the native profession frame in this initial QA build.
+end
+function U:OpenProfession(pid)
+    self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false
+    self:RefreshList()
+    if InCombatLockdown and InCombatLockdown() then self:Message("Cannot open a profession in combat.");return end
+    local skill=A.Skill(pid)
+    if not skill or skill.rank<1 then self:Message("Reference catalog. Open a learned profession to craft.");return end
+    if type(C_TradeSkillUI)=="table" and type(C_TradeSkillUI.OpenTradeSkill)=="function" then
+        if type(ProfessionsFrame_LoadUI)=="function" then pcall(ProfessionsFrame_LoadUI) end
+        local ok,opened=pcall(C_TradeSkillUI.OpenTradeSkill,pid)
+        if not ok or opened==false then self:Message("Open this profession from your spellbook.") end
+    else self:Message("Open this profession from your spellbook.") end
+end
+function U:CancelScan()
+    self.scan=nil
+    self.live={}
+    self.context=nil
+end
+function U:BeginScan()
+    if not self.session then self:CancelScan();return end
+    local ctx=A.ProfessionContext()
+    if not ctx then self:CancelScan();return end
+    if ctx.id~=self.pid then self.pid=ctx.id;self.selected=nil;self.offset=0;self.qty=1 end
+    local ids,source=A.RecipeIDs()
+    if not ids then self:CancelScan();return end
+    self.context=ctx
+    -- Keep a scan-local cache, never infer unlearned from filtered absence.
+    self.live={}
+    self.scan={ids=ids,i=1,pid=ctx.id,source=source}
+    self:Message("Reading "..#ids.." recipes ("..source..")...")
+end
+function U:ScanTick()
+    local scan=self.scan
+    if not scan then return end
+    local ctx=A.ProfessionContext()
+    if not self.session or not ctx or ctx.id~=scan.pid then self:CancelScan();self:RefreshList();return end
+    for i=scan.i,math.min(scan.i+24,#scan.ids) do
+        local r=A.Recipe(scan.ids[i])
+        if r and r.professionID==scan.pid then self.live[r.id]=r end
+    end
+    scan.i=scan.i+25
+    if scan.i>#scan.ids then
+        self.scan=nil
+        self:Message("Live recipe view • "..(scan.source=="filtered_api" and "native filters may limit results" or "API enumeration"))
+        self:RefreshList()
+    end
+end
+function U:RefreshList()
+    if not self.frame then return end
+    local p
+    for _,v in ipairs(M.Professions) do if v[1]==self.pid then p=v[2] end end
+    local skill=A.Skill(self.pid)
+    local ctx=self.context and self.context.id==self.pid and self.context
+    local rank=ctx and ctx.skill or skill and skill.rank
+    local max=ctx and ctx.maxSkill or skill and skill.maxRank
+    self.rank=rank
+    self.heading:SetText(p or (ctx and ctx.name) or ("Profession "..tostring(self.pid)))
+    self.skillText:SetText(rank and max and (rank.." / "..max) or "Skill unknown")
+    self.progress:SetMinMaxValues(0,math.max(1,max or 1));self.progress:SetValue(rank or 0)
+    self.rows=M.Filter(M.Rows(self.pid,ctx and self.live or nil),self.search:GetText(),self.filter,settings().favorites,self.pid,rank,self.sort)
+    self.offset=math.max(0,math.min(self.offset,math.max(0,#self.rows-#self.buttons)))
+    self.count:SetText(#self.rows.." recipes")
+    for i,b in ipairs(self.buttons) do
+        local r=self.rows[self.offset+i]
+        b.row=r
+        if r then
+            local favorite=settings().favorites[M.Key(self.pid,r.id)]
+            b.name:SetText((favorite and "* " or "")..r.name)
+            local learned=r.live and r.live.learned
+            local c=M.Color(r,rank)
+            tint(b.name,colors[c])
+            b.value:SetText(learned==true and ("["..tostring(r.live.craftable or "?").."]") or learned==false and "Unlearned" or "Reference")
+            b.selection:SetShown(r.id==self.selected)
+            b:Show()
+        else b:Hide() end
+    end
+    local chosen
+    for _,r in ipairs(self.rows) do if r.id==self.selected then chosen=r;break end end
+    if not chosen then chosen=self.rows[1];self.selected=chosen and chosen.id;self.qty=1 end
+    self:Details(chosen)
+end
+function U:Details(row)
+    self.row=row
+    self.title:SetText(row and row.name or "No matching recipes")
+    self.favorite:SetText(row and settings().favorites[M.Key(self.pid,row.id)] and "Unfavorite" or "Favorite")
+    self.favorite:SetEnabled(row~=nil)
+    self.max=0
+    local bag=A.Bags()
+    local counts=bag and bag.counts
+    local live=row and row.live
+    local output=live and live.outputItemID or row and row.static and row.static.outputItemID
+    itemTooltip(self.output,output)
+    self.icon:SetTexture(output and (A.Call(C_Item,"GetItemIconByID",output) or 134400) or live and live.icon or 134400)
+    local lines={}
+    if row then
+        local slots,source=M.Reagents(row)
+        lines[#lines+1]=source=="live" and "Live reagents • bag counts" or "Reference reagents • verify in game"
+        if live and live.learned==false then lines[#lines+1]="Not learned" elseif not live or live.learned~=true then lines[#lines+1]="Learning status unknown" end
+        local st=row.static
+        if st then
+            lines[#lines+1]="Skill thresholds: "..tostring(st.yellow or "?").." / "..tostring(st.green or "?").." / "..tostring(st.gray or "?").." (green estimated)"
+            if st.learnSkillHint then lines[#lines+1]="Learning skill hint: "..st.learnSkillHint end
+            if #st.sourceHints>0 then lines[#lines+1]="Source: "..table.concat(st.sourceHints,", ") end
+            if #st.tools>0 then lines[#lines+1]="Tools: "..table.concat(st.tools,", ") end
+            if st.station then lines[#lines+1]="Station: "..st.station end
+        end
+        if live and live.quantityMin then lines[#lines+1]="Output per craft: "..live.quantityMin.."–"..tostring(live.quantityMax or live.quantityMin) end
+        local cost,value=M.Price(row)
+        lines[#lines+1]="AH material value: "..coin(cost)
+        lines[#lines+1]="AH output value: "..coin(value)
+        if cost or value then lines[#lines+1]="Auctionator estimates; price age unknown" end
+        if live and live.disabledReason then lines[#lines+1]=live.disabledReason end
+        self.max=M.MaxCraft(live,counts)
+        if not self.session or self.scan or not self.context or self.context.id~=self.pid or not live or live.learned~=true then self.max=0 end
+        self.qty=math.max(1,math.min(self.qty or 1,math.max(1,self.max)))
+        self.detail:SetText(table.concat(lines,"\n"))
+        if self.infoChild then self.infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4)) end
+        local y=0
+        for i,s in ipairs(slots) do
+            local b=self.reagents[i]
+            if not b then
+                b=CreateFrame("Button",nil,self.reagentChild);b:SetHeight(25)
+                b.name=label(b);b.name:SetPoint("LEFT",4,0);b.name:SetPoint("RIGHT",-100,0)
+                b.name:SetWordWrap(false)
+                b.count=label(b,"GameFontHighlightSmall");b.count:SetPoint("RIGHT",-4,0)
+                self.reagents[i]=b
+            end
+            local names={}
+            for _,o in ipairs(s.options or {}) do names[#names+1]=o.itemID and M.ItemName(o.itemID) or ("Currency "..tostring(o.currencyID or "?")) end
+            local one=#s.options==1 and s.options[1].itemID
+            local need=(s.quantity or 0)*self.qty
+            local have=one and counts and (counts[one] or 0)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-y);b:SetPoint("TOPRIGHT",0,-y)
+            b.name:SetText((s.required==false and "Optional: " or "")..table.concat(names," / "))
+            b.count:SetText((have~=nil and tostring(have) or "?").." / "..need)
+            tint(b.count,have and have>=need and colors.green or have and {1,.35,.35} or nil)
+            itemTooltip(b,one);b:Show();y=y+25
+        end
+        for i=#slots+1,#self.reagents do self.reagents[i]:Hide() end
+        self.reagentChild:SetHeight(math.max(1,y))
+    else
+        self.detail:SetText("Open a learned profession or select All to browse the catalog.")
+        for _,b in ipairs(self.reagents) do b:Hide() end
+        self.reagentChild:SetHeight(1)
+    end
+    self.quantity:SetText(tostring(self.qty or 1))
+    self.quantityStatus:SetText("Bag-limited crafts: "..self.max)
+    local enabled=self.max>0 and settings().customCraft==true
+    self.craft:SetEnabled(enabled);self.craftAll:SetEnabled(enabled)
+    self.minus:SetEnabled(row~=nil and self.qty>1);self.plus:SetEnabled(self.qty<self.max);self.maxButton:SetEnabled(self.max>0)
+    self.qa:SetText(settings().customCraft and "QA crafting: ON" or "QA crafting: OFF")
+end
+function U:Craft(all)
+    if not self.row or not self.session or self.scan then return end
+    local ok,why=A.RequestCraft(self.row.id,all and self.max or self.qty,self.pid,settings().customCraft==true)
+    self:Message(ok and "Craft requested; check game cast and inventory." or tostring(why))
+end
+function U:Build()
+    if self.frame then return end
+    local s=settings()
+    local f=CreateFrame("Frame","CraftForthWindow",UIParent,"BackdropTemplate")
+    self.frame=f
+    f:SetSize(finite(s.width,960,720,1500),finite(s.height,620,460,1000))
+    f:SetPoint("CENTER",UIParent,"CENTER",finite(s.x,0,-2000,2000),finite(s.y,0,-2000,2000))
+    f:SetScale(finite(s.scale,1,.75,1.5));f:SetClampedToScreen(true);f:SetMovable(true);f:SetResizable(true)
+    if f.SetResizeBounds then f:SetResizeBounds(720,460,1500,1000) elseif f.SetMinResize then f:SetMinResize(720,460) end
+    f:SetFrameStrata("DIALOG");f:EnableMouse(true);bg(f,.075,.09,.11,1)
+    if f.SetBackdrop then f:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12});f:SetBackdropBorderColor(unpack(gold)) end
+    f:Hide()
+    local header=CreateFrame("Frame",nil,f);header:SetPoint("TOPLEFT",8,-5);header:SetPoint("TOPRIGHT",-210,-5);header:SetHeight(32)
+    header:EnableMouse(true);header:RegisterForDrag("LeftButton");header:SetScript("OnDragStart",function() f:StartMoving() end)
+    header:SetScript("OnDragStop",function() f:StopMovingOrSizing();self:Persist() end)
+    local logo=label(header,"GameFontNormalLarge");logo:SetPoint("LEFT",8,0);logo:SetText("CraftForth  |  Crafting");tint(logo,gold)
+    local close=button(f,"X",28,25,function() self:Native() end);close:SetPoint("TOPRIGHT",-10,-8)
+    local native=button(f,"Default UI",95,25,function() self:Native() end);native:SetPoint("RIGHT",close,"LEFT",-6,0)
+    local auto=button(f,s.autoOpen==false and "Auto: OFF" or "Auto: ON",82,25,function(b) s.autoOpen=s.autoOpen==false;b:SetText(s.autoOpen and "Auto: ON" or "Auto: OFF") end)
+    auto:SetPoint("RIGHT",native,"LEFT",-6,0)
+    local left=CreateFrame("Frame",nil,f);left:SetPoint("TOPLEFT",12,-45);left:SetPoint("BOTTOMLEFT",12,40);left:SetWidth(160);bg(left,.12,.14,.17)
+    local list=CreateFrame("Frame",nil,f);list:SetPoint("TOPLEFT",left,"TOPRIGHT",8,0);list:SetPoint("BOTTOMRIGHT",f,"BOTTOM",35,40);bg(list,.11,.13,.16)
+    local right=CreateFrame("Frame",nil,f);right:SetPoint("TOPLEFT",list,"TOPRIGHT",8,0);right:SetPoint("BOTTOMRIGHT",-12,40);bg(right,.12,.14,.17)
+    self.pid=171;self.live={};self.offset=0;self.qty=1;self.filter="Learned";self.sort="Name";self.buttons={};self.reagents={}
+    local nav=label(left,"GameFontNormal");nav:SetPoint("TOPLEFT",8,-8);nav:SetText("PROFESSIONS");tint(nav,gold)
+    self.profButtons={}
+    for i,p in ipairs(M.Professions) do
+        local id,name=p[1],p[2]
+        local b=button(left,name,144,25,function() self:OpenProfession(id) end)
+        b:SetPoint("TOPLEFT",8,-30-(i-1)*29);self.profButtons[id]=b
+    end
+    local mapLabel=label(left,"GameFontHighlightSmall");mapLabel:SetPoint("BOTTOMLEFT",8,12);mapLabel:SetText("/cf   Toggle window")
+    self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
+    self.skillText=label(list,"GameFontHighlightSmall");self.skillText:SetPoint("TOPRIGHT",-8,-12)
+    self.progress=CreateFrame("StatusBar",nil,list);self.progress:SetPoint("TOPLEFT",8,-30);self.progress:SetPoint("TOPRIGHT",-8,-30);self.progress:SetHeight(8);self.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar");self.progress:SetStatusBarColor(unpack(gold));bg(self.progress,.22,.24,.27)
+    self.search=CreateFrame("EditBox",nil,list,"InputBoxTemplate");self.search:SetAutoFocus(false);self.search:SetHeight(24);self.search:SetPoint("TOPLEFT",10,-48);self.search:SetPoint("TOPRIGHT",-10,-48);self.search:SetMaxLetters(100)
+    self.search:SetScript("OnTextChanged",function() self.offset=0;self:RefreshList() end)
+    self.search:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
+    local filter=button(list,"Learned",110,24,function(b)
+        local i=1;for k,v in ipairs(filters) do if v==self.filter then i=k end end
+        self.filter=filters[i%#filters+1];b:SetText(self.filter);self.offset=0;self:RefreshList()
+    end);filter:SetPoint("TOPLEFT",6,-78)
+    local sort=button(list,"Name",94,24,function(b)
+        local i=1;for k,v in ipairs(sorts) do if v==self.sort then i=k end end
+        self.sort=sorts[i%#sorts+1];b:SetText(self.sort);self:RefreshList()
+    end);sort:SetPoint("LEFT",filter,"RIGHT",4,0)
+    self.count=label(list,"GameFontHighlightSmall");self.count:SetPoint("BOTTOMLEFT",8,9)
+    local prev=button(list,"<",28,21,function() self.offset=math.max(0,self.offset-#self.buttons);self:RefreshList() end);prev:SetPoint("BOTTOMRIGHT",-40,5)
+    local nextb=button(list,">",28,21,function() self.offset=self.offset+#self.buttons;self:RefreshList() end);nextb:SetPoint("BOTTOMRIGHT",-8,5)
+    local area=CreateFrame("Frame",nil,list);area:SetPoint("TOPLEFT",5,-110);area:SetPoint("BOTTOMRIGHT",-5,32);area:EnableMouseWheel(true)
+    area:SetScript("OnMouseWheel",function(_,delta) self.offset=self.offset-delta*3;self:RefreshList() end)
+    self.area=area
+    self.output=CreateFrame("Button",nil,right);self.output:SetSize(38,38);self.output:SetPoint("TOPLEFT",8,-8)
+    self.icon=self.output:CreateTexture(nil,"ARTWORK");self.icon:SetAllPoints()
+    self.title=label(right,"GameFontNormal");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",7,0);self.title:SetPoint("RIGHT",-8,0);self.title:SetWordWrap(true);tint(self.title,gold)
+    self.favorite=button(right,"Favorite",90,22,function()
+        if not self.row then return end
+        local k=M.Key(self.pid,self.row.id);s.favorites[k]=not s.favorites[k] or nil;self:RefreshList()
+    end);self.favorite:SetPoint("TOPLEFT",self.output,"BOTTOMLEFT",0,-5)
+    local infoScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");infoScroll:SetPoint("TOPLEFT",8,-76);infoScroll:SetPoint("TOPRIGHT",-28,-76);infoScroll:SetHeight(125)
+    local infoChild=CreateFrame("Frame",nil,infoScroll);infoChild:SetSize(200,200);infoScroll:SetScrollChild(infoChild);self.infoChild=infoChild
+    self.detail=label(infoChild,"GameFontHighlightSmall");self.detail:SetPoint("TOPLEFT");self.detail:SetPoint("TOPRIGHT");self.detail:SetJustifyV("TOP");self.detail:SetWordWrap(true)
+    local qtyLabel=label(right,"GameFontHighlightSmall");qtyLabel:SetPoint("BOTTOMLEFT",8,94);self.quantityStatus=qtyLabel
+    local reagentScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");reagentScroll:SetPoint("TOPLEFT",infoScroll,"BOTTOMLEFT",0,-6);reagentScroll:SetPoint("BOTTOMRIGHT",right,"BOTTOMRIGHT",-28,113)
+    self.reagentChild=CreateFrame("Frame",nil,reagentScroll);self.reagentChild:SetSize(200,1);reagentScroll:SetScrollChild(self.reagentChild)
+    local minus=button(right,"-",28,24,function() self.qty=math.max(1,self.qty-1);self:Details(self.row) end);minus:SetPoint("BOTTOMLEFT",8,63);self.minus=minus
+    self.quantity=label(right,"GameFontNormal");self.quantity:SetPoint("LEFT",minus,"RIGHT",8,0);self.quantity:SetWidth(40)
+    self.plus=button(right,"+",28,24,function() self.qty=math.min(self.max,self.qty+1);self:Details(self.row) end);self.plus:SetPoint("LEFT",self.quantity,"RIGHT",3,0)
+    self.maxButton=button(right,"Max",48,24,function() self.qty=math.max(1,self.max);self:Details(self.row) end);self.maxButton:SetPoint("LEFT",self.plus,"RIGHT",4,0)
+    self.craft=button(right,"Craft",82,25,function() self:Craft(false) end);self.craft:SetPoint("BOTTOMLEFT",8,34)
+    self.craftAll=button(right,"Craft All",90,25,function() self:Craft(true) end);self.craftAll:SetPoint("LEFT",self.craft,"RIGHT",5,0)
+    self.qa=button(right,"QA crafting: OFF",145,22,function()
+        s.customCraft=not s.customCraft;self:Details(self.row)
+        self:Message(s.customCraft and "Experimental direct crafting enabled. Use Default UI if blocked." or "Direct crafting disabled.")
+    end);self.qa:SetPoint("BOTTOMLEFT",8,7)
+    self.status=label(f,"GameFontHighlightSmall");self.status:SetPoint("BOTTOMLEFT",12,13);self.status:SetPoint("RIGHT",-30,0);self.status:SetWordWrap(false)
+    local grip=CreateFrame("Button",nil,f);grip:SetSize(20,20);grip:SetPoint("BOTTOMRIGHT",-2,2)
+    local gt=grip:CreateTexture(nil,"ARTWORK");gt:SetAllPoints();gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetScript("OnMouseDown",function() f:StartSizing("BOTTOMRIGHT") end);grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing();self:Persist() end)
+    function self:Layout()
+        local n=math.max(1,math.floor(area:GetHeight()/23))
+        self.buttons=self.buttons or {}
+        for i=1,n do
+            local b=self.buttons[i]
+            if not b then
+                b=CreateFrame("Button",nil,area);b:SetHeight(22)
+                b.name=label(b,"GameFontHighlightSmall");b.name:SetPoint("LEFT",4,0);b.name:SetPoint("RIGHT",-75,0);b.name:SetWordWrap(false)
+                b.value=label(b,"GameFontHighlightSmall");b.value:SetPoint("RIGHT",-4,0)
+                b.selection=b:CreateTexture(nil,"BACKGROUND");b.selection:SetAllPoints();b.selection:SetColorTexture(.30,.24,.13,1)
+                b:SetScript("OnClick",function(btn) if btn.row then self.selected=btn.row.id;self.qty=1;self:RefreshList() end end)
+                b:SetScript("OnEnter",function(btn) if btn.row and GameTooltip then
+                    local id=btn.row.live and btn.row.live.outputItemID or btn.row.static and btn.row.static.outputItemID
+                    if id then GameTooltip:SetOwner(btn,"ANCHOR_RIGHT");pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..id);GameTooltip:Show() end
+                end end);b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+                self.buttons[i]=b
+            end
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*23);b:SetPoint("TOPRIGHT",0,-(i-1)*23)
+        end
+        for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.buttons[i]=nil end
+        infoChild:SetWidth(math.max(100,infoScroll:GetWidth()));infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4))
+        self.reagentChild:SetWidth(math.max(100,reagentScroll:GetWidth()))
+        self:RefreshList()
+        infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4))
+    end
+    f:SetScript("OnSizeChanged",function() if f:IsShown() then self:Layout() end end)
+    f:SetScript("OnShow",function() self:Layout() end)
+    f:SetScript("OnHide",function() if GameTooltip then GameTooltip:Hide() end end)
+    if type(UISpecialFrames)=="table" then table.insert(UISpecialFrames,"CraftForthWindow") end
+    self:Message("Open a learned profession. Use All to browse reference recipes.")
+end
+function U:Show()
+    self:Build()
+    if WorldMapFrame and WorldMapFrame:IsShown() then return end
+    self.suppress=false;self.frame:Show()
+    if self.session then self:BeginScan() end
+end
+function U:Toggle()
+    self:Build()
+    if self.frame:IsShown() then self:Native() else self:Show() end
+end
+function U:Start()
+    if self.started then return end
+    self.started=true
+    self:Build()
+    local timer=CreateFrame("Frame")
+    timer:SetScript("OnUpdate",function(_,elapsed)
+        if not self.frame:IsShown() then return end
+        if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
+        if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
+        if self.scan then self:ScanTick() end
+    end)
+    local function mapHook()
+        if self.mapHooked or not WorldMapFrame or not WorldMapFrame.HookScript then return end
+        self.mapHooked=true
+        WorldMapFrame:HookScript("OnShow",function() if self.frame:IsShown() then self.mapHidden=true;self.frame:Hide() end end)
+        WorldMapFrame:HookScript("OnHide",function() if self.mapHidden then self.mapHidden=false;if not self.suppress then self:Show() end end end)
+    end
+    mapHook()
+    table.insert(A.listeners,function(event)
+        mapHook()
+        if event=="TRADE_SKILL_SHOW" then
+            self.session=true;self.suppress=false
+            if settings().autoOpen~=false then self:Show() end
+            self.delay=.25
+        elseif event=="TRADE_SKILL_CLOSE" then
+            self.session=false;self:CancelScan();self.frame:Hide();self.mapHidden=false
+        elseif event=="TRADE_SKILL_DATA_SOURCE_CHANGING" then
+            self:CancelScan();if self.frame:IsShown() then self:RefreshList() end
+        elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" or event=="NEW_RECIPE_LEARNED" or event=="SKILL_LINES_CHANGED" or event=="BAG_UPDATE_DELAYED" then
+            if self.session and self.frame:IsShown() then self.delay=.25 end
+        elseif event=="ITEM_DATA_LOAD_RESULT" and self.frame:IsShown() and not self.scan then self:Details(self.row) end
+    end)
+end

@@ -142,7 +142,7 @@ function A.Recipe(id)
     local schematic = call(C_TradeSkillUI,"GetRecipeSchematic",id,false)
     local owner = call(C_TradeSkillUI,"GetProfessionInfoByRecipeID",id)
     local out = {id=id,professionID=positive(field(owner,"professionID")),name=str(field(info,"name")),icon=positive(field(info,"icon")),
-        learned=bool(field(info,"learned")),difficulty=integer(field(info,"relativeDifficulty")),
+        learned=bool(field(info,"learned")),disabled=bool(field(info,"disabled")),canCraft=bool(field(info,"craftable")),canCreateMultiple=bool(field(info,"canCreateMultiple")),disabledReason=str(field(info,"disabledReason")),special=field(info,"isEnchantingRecipe")==true or field(info,"isSalvageRecipe")==true or field(info,"isGatheringRecipe")==true or field(info,"isRecraft")==true or field(info,"isDummyRecipe")==true or field(info,"supportsQualities")==true,difficulty=integer(field(info,"relativeDifficulty")),
         craftable=integer(call(C_TradeSkillUI,"GetCraftableCount",id)),slots={},schematicComplete=false}
     if type(schematic) ~= "table" then return out,"schematic_unavailable" end
     out.outputItemID=positive(field(schematic,"outputItemID"))
@@ -244,13 +244,23 @@ end
 
 -- Actions are intentionally not called by any event/timer. The future UI must invoke
 -- from a direct hardware click. Do not pretend pcall grants protected permissions.
-function A.RequestCraft(id,quantity)
+function A.RequestCraft(id,quantity,pid,enabled)
     if not positive(id) or not positive(quantity) then return nil,"invalid_request" end
     if not has(_G,"InCombatLockdown") then return nil,"combat_state_unavailable" end
     local combat=call(_G,"InCombatLockdown")
     if combat ~= false then return nil,"combat_or_unknown" end
-    -- Require live-client validation before enabling custom crafting actions.
-    return nil,"native_crafting_required_until_validated"
+    if not enabled then return nil,"native_crafting_required_until_validated" end
+    if not A.Build().supported then return nil,"Unsupported client" end
+    local ctx=A.ProfessionContext()
+    if not ctx or ctx.id~=pid or ctx.linked==true or ctx.guild==true or ctx.npc==true or ctx.guildMember==true then return nil,"Open your own profession" end
+    local recipe=A.Recipe(id)
+    if not recipe or recipe.professionID~=pid or recipe.learned~=true or not ns.CraftingModel then return nil,"Recipe not verified as learned" end
+    local bags=A.Bags()
+    if ns.CraftingModel.MaxCraft(recipe,bags and bags.counts)<quantity then return nil,"Insufficient verified materials or unsupported recipe" end
+    if not has(C_TradeSkillUI,"CraftRecipe") then return nil,"Use Default UI to craft" end
+    local ok=pcall(C_TradeSkillUI.CraftRecipe,id,quantity)
+    if not ok then return nil,"Craft request blocked; use Default UI" end
+    return true
 end
 
 local events={"PLAYER_LOGIN","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",

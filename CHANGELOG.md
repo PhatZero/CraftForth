@@ -12,3 +12,6 @@
 
 - Import 2485 client-derived profession-recipe records and 4151 linked item records with source attribution.
 - Add reproducible generator, catalog indexes, search, conservative live-eligibility gate and regression tests.
+
+- Add dark steel/gold crafting window, profession selector, search, filters, favorites, reagent details and native fallback.
+- Add opt-in experimental standard crafting and crafting model tests.

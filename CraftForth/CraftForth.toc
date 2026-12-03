@@ -19,4 +19,6 @@ Data/Generated/P333.lua
 Data/Generated/Items.lua
 Data/Generated/Meta.lua
 Data/Catalog.lua
+UI/CraftingModel.lua
+UI/Window.lua
 Core/Bootstrap.lua

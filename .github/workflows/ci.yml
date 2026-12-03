@@ -21,6 +21,8 @@ jobs:
         run: lua5.1 tests/forever_api.lua
       - name: Validate generated profession catalog
         run: lua5.1 tests/catalog.lua
+      - name: Test crafting model
+        run: lua5.1 tests/crafting_model.lua
       - name: Package development build
         run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4

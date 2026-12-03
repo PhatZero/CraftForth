@@ -46,8 +46,10 @@ end
 function U:Message(text) self.status:SetText(text or "") end
 function U:Persist()
     local s=settings()
-    local _,_,_,x,y=self.frame:GetPoint()
-    s.x=x;s.y=y;s.width=self.frame:GetWidth();s.height=self.frame:GetHeight()
+    local x,y=self.frame:GetCenter()
+    local px,py=UIParent:GetCenter()
+    local scale=self.frame:GetEffectiveScale()/UIParent:GetEffectiveScale()
+    if x and y and px and py and scale>0 then s.x=x-px/scale;s.y=y-py/scale end;s.width=self.frame:GetWidth();s.height=self.frame:GetHeight()
 end
 function U:Native()
     self.suppress=true
@@ -60,7 +62,9 @@ function U:OpenProfession(pid)
     self:RefreshList()
     if InCombatLockdown and InCombatLockdown() then self:Message("Cannot open a profession in combat.");return end
     local skill=A.Skill(pid)
-    if not skill or skill.rank<1 then self:Message("Reference catalog. Select All to browse, or open a learned profession to craft.");return end
+    local info=A.Call(C_TradeSkillUI,"GetProfessionInfoBySkillLineID",pid)
+    local rank=skill and skill.rank or type(info)=="table" and info.skillLevel
+    if type(rank)~="number" or rank<1 then self:Message("Reference catalog. Select All to browse, or open a learned profession to craft.");return end
     if type(C_TradeSkillUI)=="table" and type(C_TradeSkillUI.OpenTradeSkill)=="function" then
         if type(ProfessionsFrame_LoadUI)=="function" then pcall(ProfessionsFrame_LoadUI) end
         local ok,opened=pcall(C_TradeSkillUI.OpenTradeSkill,pid)
@@ -78,7 +82,11 @@ function U:BeginScan()
     if not ctx then self:CancelScan();return end
     if ctx.id~=self.pid then self.pid=ctx.id;self.selected=nil;self.offset=0;self.qty=1 end
     local ids,source=A.RecipeIDs()
-    if not ids then self:CancelScan();return end
+    if not ids then
+        ids={};source="catalog_probe"
+        for _,r in ipairs(ns.Catalog.List(ctx.id)) do ids[#ids+1]=r.id end
+        if #ids==0 then self:CancelScan();self:Message("No recipe enumeration available. Use Default UI.");return end
+    end
     self.context=ctx
     -- Keep a scan-local cache, never infer unlearned from filtered absence.
     self.live={}
@@ -92,12 +100,15 @@ function U:ScanTick()
     if not self.session or not ctx or ctx.id~=scan.pid then self:CancelScan();self:RefreshList();return end
     for i=scan.i,math.min(scan.i+24,#scan.ids) do
         local r=A.Recipe(scan.ids[i])
-        if r and r.professionID==scan.pid then self.live[r.id]=r end
+        if r then
+            if not r.professionID and A.Call(C_TradeSkillUI,"IsRecipeInSkillLine",r.id,scan.pid)==true then r.professionID=scan.pid end
+            if r.professionID==scan.pid then self.live[r.id]=r end
+        end
     end
     scan.i=scan.i+25
     if scan.i>#scan.ids then
         self.scan=nil
-        self:Message("Live recipe view • "..(scan.source=="filtered_api" and "native filters may limit results" or "API enumeration"))
+        self:Message("Live recipe view • "..(scan.source=="filtered_api" and "native filters may limit results" or scan.source=="catalog_probe" and "catalog probe; live coverage may be incomplete" or "API enumeration"))
         self:RefreshList()
     end
 end
@@ -248,7 +259,7 @@ function U:Build()
     self.skillText=label(list,"GameFontHighlightSmall");self.skillText:SetPoint("TOPRIGHT",-8,-12)
     self.progress=CreateFrame("StatusBar",nil,list);self.progress:SetPoint("TOPLEFT",8,-30);self.progress:SetPoint("TOPRIGHT",-8,-30);self.progress:SetHeight(8);self.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar");self.progress:SetStatusBarColor(unpack(gold));bg(self.progress,.22,.24,.27)
     self.search=CreateFrame("EditBox",nil,list,"InputBoxTemplate");self.search:SetAutoFocus(false);self.search:SetHeight(24);self.search:SetPoint("TOPLEFT",10,-48);self.search:SetPoint("TOPRIGHT",-10,-48);self.search:SetMaxLetters(100)
-    self.search:SetScript("OnTextChanged",function() self.offset=0;self:RefreshList() end)
+    self.search:SetScript("OnTextChanged",function() if self.count then self.offset=0;self:RefreshList() end end)
     self.search:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
     local filter=button(list,"Learned",110,24,function(b)
         local i=1;for k,v in ipairs(filters) do if v==self.filter then i=k end end

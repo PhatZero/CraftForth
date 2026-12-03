@@ -254,6 +254,7 @@ function A.RequestCraft(id,quantity,pid,enabled)
     local ctx=A.ProfessionContext()
     if not ctx or ctx.id~=pid or ctx.linked==true or ctx.guild==true or ctx.npc==true or ctx.guildMember==true then return nil,"Open your own profession" end
     local recipe=A.Recipe(id)
+    if recipe and not recipe.professionID and call(C_TradeSkillUI,"IsRecipeInSkillLine",id,pid)==true then recipe.professionID=pid end
     if not recipe or recipe.professionID~=pid or recipe.learned~=true or not ns.CraftingModel then return nil,"Recipe not verified as learned" end
     if call(C_TradeSkillUI,"IsRecipeProfessionLearned",id)~=true then return nil,"Own profession not verified; use Default UI" end
     if recipe.recipeType~=1 then return nil,"Use Default UI for special recipes" end

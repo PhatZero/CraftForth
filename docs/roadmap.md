@@ -3,7 +3,7 @@
 - [x] 1. Concept and naming
 - [x] 2. Product specification and initial research
 - [x] 3. Branding direction and interface design concept
-- [ ] 4. Repository infrastructure; finish when CI and package validation pass
+- [x] 4. Repository infrastructure; CI and package validation passed ([run 1](https://github.com/PhatZero/CraftForth/actions/runs/47122426707))
 - [ ] 5. Forever API compatibility layer and runtime verification
 - [ ] 6. Verified profession data pipeline
 - [ ] 7. Crafting UI and native fallback

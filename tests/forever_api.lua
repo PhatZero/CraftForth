@@ -22,6 +22,9 @@ CraftRecipe=function() error("must not be called") end}
 assert(A.ProfessionContext().id==171)
 local ids,source=A.RecipeIDs()
 assert(#ids==2 and ids[1]==2 and source=="filtered_api")
+C_TradeSkillUI.IsDataSourceChanging=function() return true end
+assert(A.ProfessionContext()==nil and A.RecipeIDs()==nil)
+C_TradeSkillUI.IsDataSourceChanging=function() return false end
 local recipe=A.Recipe(3)
 assert(recipe.learned==false and recipe.difficulty==0 and recipe.craftable==0)
 assert(recipe.schematicComplete and recipe.slots[2].required==false and #recipe.slots[1].options==2)

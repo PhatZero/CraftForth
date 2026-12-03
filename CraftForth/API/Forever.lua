@@ -101,6 +101,7 @@ function A.SkillLines()
 end
 
 function A.ProfessionContext()
+    if call(C_TradeSkillUI,"IsDataSourceChanging") == true then return nil,"loading" end
     local base, err = call(C_TradeSkillUI,"GetBaseProfessionInfo")
     if type(base) ~= "table" then return nil,err or "not_open" end
     local child = call(C_TradeSkillUI,"GetChildProfessionInfo")
@@ -117,6 +118,7 @@ function A.ProfessionContext()
 end
 
 function A.RecipeIDs()
+    if call(C_TradeSkillUI,"IsDataSourceChanging") == true then return nil,"loading" end
     local ids = call(C_TradeSkillUI,"GetAllRecipeIDs")
     local source = "all_api"
     if type(ids) ~= "table" then
@@ -138,7 +140,8 @@ function A.Recipe(id)
     local info, err = call(C_TradeSkillUI,"GetRecipeInfo",id)
     if type(info) ~= "table" then return nil,err or "not_loaded" end
     local schematic = call(C_TradeSkillUI,"GetRecipeSchematic",id,false)
-    local out = {id=id,name=str(field(info,"name")),icon=positive(field(info,"icon")),
+    local owner = call(C_TradeSkillUI,"GetProfessionInfoByRecipeID",id)
+    local out = {id=id,professionID=positive(field(owner,"professionID")),name=str(field(info,"name")),icon=positive(field(info,"icon")),
         learned=bool(field(info,"learned")),difficulty=integer(field(info,"relativeDifficulty")),
         craftable=integer(call(C_TradeSkillUI,"GetCraftableCount",id)),slots={},schematicComplete=false}
     if type(schematic) ~= "table" then return out,"schematic_unavailable" end
@@ -251,7 +254,7 @@ function A.RequestCraft(id,quantity)
 end
 
 local events={"PLAYER_LOGIN","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
-    "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","NEW_RECIPE_LEARNED",
+    "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","TRADE_SKILL_DATA_SOURCE_CHANGING","NEW_RECIPE_LEARNED",
     "BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","AUCTION_HOUSE_SHOW",
     "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT"}
 function A.RegisterEvents(frame,callback)
@@ -282,4 +285,18 @@ function A.Diagnostics()
     ns.Print("Client "..tostring(b.version).." / build "..tostring(b.build).." / interface "..tostring(b.interface))
     for k,v in pairs(A.Capabilities()) do ns.Print(k..": "..(v and "available" or "unavailable")) end
     for _,e in ipairs(A.unsupported or {}) do ns.Print("Unsupported event: "..e) end
+    local skills,err=A.SkillLines()
+    ns.Print("Skill rows: "..(skills and tostring(#skills) or tostring(err)))
+    local bags,bagErr=A.Bags()
+    ns.Print("Occupied bag slots: "..(bags and tostring(#bags.items) or tostring(bagErr)))
+    local context,contextErr=A.ProfessionContext()
+    if context then
+        ns.Print("Open profession: "..tostring(context.name or context.id).." ("..tostring(context.skill).."/"..tostring(context.maxSkill)..")")
+        local ids,source=A.RecipeIDs()
+        ns.Print("Recipe enumeration: "..(ids and tostring(#ids).." ("..source..")" or tostring(source)))
+        if ids and ids[1] then
+            local recipe,status=A.Recipe(ids[1])
+            ns.Print("First recipe: "..tostring(recipe and recipe.name or ids[1]).." / "..tostring(status))
+        end
+    else ns.Print("Open profession: "..tostring(contextErr)) end
 end

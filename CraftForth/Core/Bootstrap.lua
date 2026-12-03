@@ -36,7 +36,9 @@ frame:SetScript("OnEvent", function(self, event, name)
     ns.db = db
     SLASH_CRAFTFORTH1 = "/craftforth"
     SLASH_CRAFTFORTH2 = "/cf"
-    SlashCmdList.CRAFTFORTH = function()
+    if ns.API then ns.API.Start() end
+    SlashCmdList.CRAFTFORTH = function(message)
+        if message == "api" and ns.API then ns.API.Diagnostics(); return end
         ns.Print("Development build " .. ns.version .. "; profession interface not implemented yet.")
     end
 end)

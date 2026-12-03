@@ -4,7 +4,7 @@
 - [x] 2. Product specification and initial research
 - [x] 3. Branding direction and interface design concept
 - [x] 4. Repository infrastructure; CI and package validation passed ([run 1](https://github.com/PhatZero/CraftForth/actions/runs/47122426707))
-- [ ] 5. Forever API compatibility layer and runtime verification
+- [ ] 5. Forever API compatibility layer implemented; live-client verification and crafting actions pending
 - [ ] 6. Verified profession data pipeline
 - [ ] 7. Crafting UI and native fallback
 - [ ] 8. Inventory and material accounting

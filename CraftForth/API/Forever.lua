@@ -1,0 +1,285 @@
+local _, ns = ...
+local A = {}
+ns.API = A
+
+local function readable(v)
+    if type(issecretvalue) == "function" and issecretvalue(v) then return nil end
+    return v
+end
+
+local function field(t, key)
+    if type(readable(t)) ~= "table" then return nil end
+    local ok, value = pcall(function() return t[key] end)
+    if ok then return readable(value) end
+end
+
+local function number(v)
+    v = readable(v)
+    if type(v) == "number" and v == v and v >= 0 and v < math.huge then return v end
+end
+
+local function integer(v)
+    v = number(v)
+    if v and v % 1 == 0 then return v end
+end
+
+local function positive(v)
+    v = integer(v)
+    if v and v > 0 then return v end
+end
+
+local function str(v)
+    v = readable(v)
+    if type(v) == "string" then return v end
+end
+
+local function bool(v)
+    v = readable(v)
+    if type(v) == "boolean" then return v end
+end
+
+local function has(t, key) return type(field(t, key)) == "function" end
+local function call(t, key, ...)
+    local fn = field(t, key)
+    if type(fn) ~= "function" then return nil, "unsupported" end
+    local ok, a, b, c, d, e, f, g, h, i, j, k = pcall(fn, ...)
+    if not ok then return nil, "api_error" end
+    return readable(a), readable(b), readable(c), readable(d), readable(e), readable(f), readable(g), readable(h), readable(i), readable(j), readable(k)
+end
+A.Call = call
+
+function A.Build()
+    local version, build, _, toc = call(_G, "GetBuildInfo")
+    return {version=str(version), build=str(build) or integer(build), interface=integer(toc), supported=toc == 16001}
+end
+
+function A.Capabilities()
+    return {
+        skills=has(C_SkillInfo,"GetSkillLineInfoByID"),
+        skillList=has(C_SkillInfo,"GetNumSkillLines") and has(C_SkillInfo,"GetSkillLineInfo"),
+        recipes=has(C_TradeSkillUI,"GetRecipeInfo") and has(C_TradeSkillUI,"GetRecipeSchematic"),
+        filteredRecipes=has(C_TradeSkillUI,"GetFilteredRecipeIDs"),
+        allRecipeIDs=has(C_TradeSkillUI,"GetAllRecipeIDs"),
+        professionContext=has(C_TradeSkillUI,"GetBaseProfessionInfo"),
+        craft=has(C_TradeSkillUI,"CraftRecipe"),
+        enchant=has(C_TradeSkillUI,"CraftEnchant"),
+        inventory=has(C_Container,"GetContainerNumSlots") and has(C_Container,"GetContainerItemInfo"),
+        items=has(C_Item,"GetItemInfo"),
+        auctionBrowse=has(C_AuctionHouse,"GetBrowseResults"),
+        auctionSearch=has(C_AuctionHouse,"SendSearchQuery"),
+        auctionator=has(field(field(Auctionator,"API"),"v1"),"GetAuctionPriceByItemID"),
+        merchant=has(C_MerchantFrame,"GetItemInfo"),
+    }
+end
+
+function A.Skill(id)
+    if not positive(id) then return nil,"invalid_skill" end
+    local v, err = call(C_SkillInfo,"GetSkillLineInfoByID",id)
+    if type(v) ~= "table" then return nil,err or "unavailable" end
+    local rank, max = integer(field(v,"rank")), integer(field(v,"maxRank"))
+    if rank == nil or max == nil then return nil,"incomplete" end
+    return {id=positive(field(v,"skillID")) or id,name=str(field(v,"name")),rank=rank,maxRank=max,
+        modifier=number(field(v,"modifier")),temporary=number(field(v,"tempPoints")),categoryID=integer(field(v,"skillLineCategoryID"))}
+end
+
+function A.SkillLines()
+    local count, err = call(C_SkillInfo,"GetNumSkillLines")
+    if not integer(count) then return nil,err or "unavailable" end
+    local rows = {}
+    for i=1,count do
+        local v = call(C_SkillInfo,"GetSkillLineInfo",i)
+        if type(v) == "table" then
+            rows[#rows+1]={id=positive(field(v,"skillID")),name=str(field(v,"name")),
+                header=bool(field(v,"isHeader")),collapsed=bool(field(v,"isCollapsed")),
+                rank=integer(field(v,"rank")),maxRank=integer(field(v,"maxRank")),
+                categoryID=integer(field(v,"skillLineCategoryID"))}
+        else
+            return nil,"incomplete"
+        end
+    end
+    return rows
+end
+
+function A.ProfessionContext()
+    local base, err = call(C_TradeSkillUI,"GetBaseProfessionInfo")
+    if type(base) ~= "table" then return nil,err or "not_open" end
+    local child = call(C_TradeSkillUI,"GetChildProfessionInfo")
+    local id = positive(field(base,"professionID"))
+    if not id then return nil,"not_open" end
+    local linked = call(C_TradeSkillUI,"IsTradeSkillLinked")
+    local guild = call(C_TradeSkillUI,"IsTradeSkillGuild")
+    local npc = call(C_TradeSkillUI,"IsNPCCrafting")
+    local guildMember = call(C_TradeSkillUI,"IsTradeSkillGuildMember")
+    return {id=id,childID=positive(field(child,"professionID")),name=str(field(base,"professionName")),
+        skill=integer(field(child,"skillLevel")) or integer(field(base,"skillLevel")),
+        maxSkill=integer(field(child,"maxSkillLevel")) or integer(field(base,"maxSkillLevel")),
+        linked=bool(linked),guild=bool(guild),npc=bool(npc),guildMember=bool(guildMember)}
+end
+
+function A.RecipeIDs()
+    local ids = call(C_TradeSkillUI,"GetAllRecipeIDs")
+    local source = "all_api"
+    if type(ids) ~= "table" then
+        ids = call(C_TradeSkillUI,"GetFilteredRecipeIDs")
+        source = "filtered_api"
+    end
+    if type(ids) ~= "table" then return nil,"enumeration_unavailable" end
+    local out, seen = {}, {}
+    for _, id in ipairs(ids) do
+        if not positive(id) then return nil,"incomplete" end
+        if not seen[id] then out[#out+1]=id; seen[id]=true end
+    end
+    table.sort(out)
+    return out,source
+end
+
+function A.Recipe(id)
+    if not positive(id) then return nil,"invalid_recipe" end
+    local info, err = call(C_TradeSkillUI,"GetRecipeInfo",id)
+    if type(info) ~= "table" then return nil,err or "not_loaded" end
+    local schematic = call(C_TradeSkillUI,"GetRecipeSchematic",id,false)
+    local out = {id=id,name=str(field(info,"name")),icon=positive(field(info,"icon")),
+        learned=bool(field(info,"learned")),difficulty=integer(field(info,"relativeDifficulty")),
+        craftable=integer(call(C_TradeSkillUI,"GetCraftableCount",id)),slots={},schematicComplete=false}
+    if type(schematic) ~= "table" then return out,"schematic_unavailable" end
+    out.outputItemID=positive(field(schematic,"outputItemID"))
+    out.quantityMin=positive(field(schematic,"quantityMin"))
+    out.quantityMax=positive(field(schematic,"quantityMax"))
+    out.recipeType=integer(field(schematic,"recipeType"))
+    local slots=field(schematic,"reagentSlotSchematics")
+    if type(slots) ~= "table" then return out,"slots_unavailable" end
+    local complete=true
+    for _, slot in ipairs(slots) do
+        local s={required=bool(field(slot,"required")),quantity=integer(field(slot,"quantityRequired")),
+            slotIndex=positive(field(slot,"slotIndex")),dataSlotIndex=positive(field(slot,"dataSlotIndex")),
+            reagentType=integer(field(slot,"reagentType")),options={}}
+        local opts=field(slot,"reagents")
+        if type(opts) == "table" then
+            for _, reagent in ipairs(opts) do
+                local item=positive(field(reagent,"itemID"))
+                local currency=positive(field(reagent,"currencyID"))
+                if not item and not currency then complete=false end
+                s.options[#s.options+1]={itemID=item,currencyID=currency}
+            end
+        end
+        if s.required == nil or s.quantity == nil or (s.required and #s.options == 0) then complete=false end
+        out.slots[#out.slots+1]=s
+    end
+    out.schematicComplete=complete
+    return out,complete and "observed" or "incomplete"
+end
+
+function A.Container(bag)
+    if type(bag) ~= "number" or bag % 1 ~= 0 then return nil,"invalid_bag" end
+    local slots,err = call(C_Container,"GetContainerNumSlots",bag)
+    if not integer(slots) then return nil,err or "unavailable" end
+    local items = {}
+    for slot=1,slots do
+        local info,e = call(C_Container,"GetContainerItemInfo",bag,slot)
+        if info then
+            local id, qty = positive(field(info,"itemID")),positive(field(info,"stackCount"))
+            if not id or not qty then return nil,"incomplete" end
+            items[#items+1]={itemID=id,count=qty,bag=bag,slot=slot,link=str(field(info,"hyperlink")),locked=bool(field(info,"isLocked"))}
+        elseif e then return nil,e end
+    end
+    return items
+end
+
+function A.Bags()
+    local n=integer(NUM_BAG_SLOTS)
+    if not n then return nil,"bag_count_unavailable" end
+    local counts,rows={},{}
+    for bag=0,n do
+        local items,err=A.Container(bag)
+        if not items then return nil,err end
+        for _, item in ipairs(items) do
+            counts[item.itemID]=(counts[item.itemID] or 0)+item.count
+            rows[#rows+1]=item
+        end
+    end
+    return {counts=counts,items=rows,scope="bags"}
+end
+
+function A.Item(id)
+    if not positive(id) then return nil,"invalid_item" end
+    local name,link,quality,level,required,category,subcategory,stack,equip,icon,vendor=call(C_Item,"GetItemInfo",id)
+    if not str(name) then
+        call(C_Item,"RequestLoadItemDataByID",id)
+        return nil,"not_loaded"
+    end
+    return {id=id,name=name,link=str(link),quality=integer(quality),itemLevel=integer(level),requiredLevel=integer(required),
+        category=str(category),subcategory=str(subcategory),stackSize=positive(stack),equipLocation=str(equip),icon=positive(icon),vendorSell=integer(vendor)}
+end
+
+function A.AuctionatorPrice(id)
+    if not positive(id) then return nil,"invalid_item" end
+    local api=field(field(Auctionator,"API"),"v1")
+    local price,err=call(api,"GetAuctionPriceByItemID","CraftForth",id)
+    price=positive(price)
+    if not price then return nil,err or "no_price" end
+    -- Retrieval time is not the age of the underlying auction scan.
+    return {itemID=id,unitCopper=price,source="Auctionator",observedAt=nil,
+        retrievedAt=number(call(_G,"GetServerTime")),quantity=nil,freshness="unknown"}
+end
+
+function A.AuctionBrowse()
+    local rows,err=call(C_AuctionHouse,"GetBrowseResults")
+    if type(rows) ~= "table" then return nil,err or "unavailable" end
+    local result={}
+    for _,row in ipairs(rows) do
+        local key=field(row,"itemKey")
+        local id=positive(field(key,"itemID"))
+        local min=positive(field(row,"minPrice"))
+        if id and min then
+            result[#result+1]={itemID=id,itemLevel=integer(field(key,"itemLevel")),
+                itemSuffix=integer(field(key,"itemSuffix")),battlePetSpeciesID=integer(field(key,"battlePetSpeciesID")),
+                minimumCopper=min,quantity=integer(field(row,"totalQuantity")),source="native_browse",freshness="unknown"}
+        end
+    end
+    return result
+end
+
+-- Actions are intentionally not called by any event/timer. The future UI must invoke
+-- from a direct hardware click. Do not pretend pcall grants protected permissions.
+function A.RequestCraft(id,quantity)
+    if not positive(id) or not positive(quantity) then return nil,"invalid_request" end
+    if not has(_G,"InCombatLockdown") then return nil,"combat_state_unavailable" end
+    local combat=call(_G,"InCombatLockdown")
+    if combat ~= false then return nil,"combat_or_unknown" end
+    -- Require live-client validation before enabling custom crafting actions.
+    return nil,"native_crafting_required_until_validated"
+end
+
+local events={"PLAYER_LOGIN","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
+    "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","NEW_RECIPE_LEARNED",
+    "BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","AUCTION_HOUSE_SHOW",
+    "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT"}
+function A.RegisterEvents(frame,callback)
+    local registered,unsupported={},{}
+    for _,event in ipairs(events) do
+        local ok=pcall(frame.RegisterEvent,frame,event)
+        if ok then registered[#registered+1]=event else unsupported[#unsupported+1]=event end
+    end
+    frame:SetScript("OnEvent",callback)
+    return registered,unsupported
+end
+
+function A.Start()
+    if A.frame then return end
+    A.frame=CreateFrame("Frame")
+    A.revisions={}
+    A.listeners={}
+    A.registered,A.unsupported=A.RegisterEvents(A.frame,function(_,event,...)
+        A.revisions[event]=(A.revisions[event] or 0)+1
+        for _,listener in ipairs(A.listeners) do
+            pcall(listener,event,...)
+        end
+    end)
+end
+
+function A.Diagnostics()
+    local b=A.Build()
+    ns.Print("Client "..tostring(b.version).." / build "..tostring(b.build).." / interface "..tostring(b.interface))
+    for k,v in pairs(A.Capabilities()) do ns.Print(k..": "..(v and "available" or "unavailable")) end
+    for _,e in ipairs(A.unsupported or {}) do ns.Print("Unsupported event: "..e) end
+end

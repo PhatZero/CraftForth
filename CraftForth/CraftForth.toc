@@ -6,4 +6,5 @@
 ## SavedVariables: CraftForthDB
 ## OptionalDeps: Auctionator
 
+API/Forever.lua
 Core/Bootstrap.lua

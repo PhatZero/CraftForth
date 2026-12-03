@@ -39,6 +39,7 @@ frame:SetScript("OnEvent", function(self, event, name)
     if ns.API then ns.API.Start() end
     if ns.UI then ns.UI:Start() end
     SlashCmdList.CRAFTFORTH = function(message)
+        if message == "minimap" and ns.UI then ns.UI:ToggleMinimap();return end
         if message == "data" and ns.Catalog then ns.Catalog.Diagnostics(); return end
         if message == "api" and ns.API then ns.API.Diagnostics(); return end
         if ns.UI then ns.UI:Toggle();return end

@@ -23,6 +23,8 @@ jobs:
         run: lua5.1 tests/catalog.lua
       - name: Test crafting model
         run: lua5.1 tests/crafting_model.lua
+      - name: Test direct craft safeguards
+        run: lua5.1 tests/craft_actions.lua
       - name: Package development build
         run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4

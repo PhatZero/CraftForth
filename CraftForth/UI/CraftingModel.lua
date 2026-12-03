@@ -77,7 +77,7 @@ function M.Filter(rows,query,filter,favorites,pid,skill,sort)
 end
 function M.SimpleRequirements(recipe)
     if not recipe or recipe.schematicComplete~=true or not recipe.outputItemID then return nil,"Use native UI for this recipe" end
-    if recipe.special or recipe.disabled~=false or recipe.canCraft~=true then return nil,"Recipe unavailable or special; use native UI" end
+    if recipe.special or (recipe.recipeType and recipe.recipeType~=1) or recipe.disabled~=false or recipe.canCraft~=true then return nil,"Recipe unavailable or special; use native UI" end
     local req={}
     for _,s in ipairs(recipe.slots or {}) do
         if s.required~=true or #s.options~=1 or not s.options[1].itemID or s.options[1].currencyID or not s.quantity or s.quantity<1 then

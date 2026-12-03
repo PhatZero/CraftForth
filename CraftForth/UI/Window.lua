@@ -55,11 +55,12 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    self:CancelScan()
     self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false
     self:RefreshList()
     if InCombatLockdown and InCombatLockdown() then self:Message("Cannot open a profession in combat.");return end
     local skill=A.Skill(pid)
-    if not skill or skill.rank<1 then self:Message("Reference catalog. Open a learned profession to craft.");return end
+    if not skill or skill.rank<1 then self:Message("Reference catalog. Select All to browse, or open a learned profession to craft.");return end
     if type(C_TradeSkillUI)=="table" and type(C_TradeSkillUI.OpenTradeSkill)=="function" then
         if type(ProfessionsFrame_LoadUI)=="function" then pcall(ProfessionsFrame_LoadUI) end
         local ok,opened=pcall(C_TradeSkillUI.OpenTradeSkill,pid)
@@ -132,6 +133,7 @@ function U:RefreshList()
     local chosen
     for _,r in ipairs(self.rows) do if r.id==self.selected then chosen=r;break end end
     if not chosen then chosen=self.rows[1];self.selected=chosen and chosen.id;self.qty=1 end
+    for _,b in ipairs(self.buttons) do if b.row then b.selection:SetShown(b.row.id==self.selected) end end
     self:Details(chosen)
 end
 function U:Details(row)
@@ -200,7 +202,7 @@ function U:Details(row)
     end
     self.quantity:SetText(tostring(self.qty or 1))
     self.quantityStatus:SetText("Bag-limited crafts: "..self.max)
-    local enabled=self.max>0 and settings().customCraft==true
+    local enabled=self.max>0 and settings().customCraft==true and (not InCombatLockdown or not InCombatLockdown())
     self.craft:SetEnabled(enabled);self.craftAll:SetEnabled(enabled)
     self.minus:SetEnabled(row~=nil and self.qty>1);self.plus:SetEnabled(self.qty<self.max);self.maxButton:SetEnabled(self.max>0)
     self.qa:SetText(settings().customCraft and "QA crafting: ON" or "QA crafting: OFF")
@@ -293,7 +295,8 @@ function U:Build()
         local n=math.max(1,math.floor(area:GetHeight()/23))
         self.buttons=self.buttons or {}
         for i=1,n do
-            local b=self.buttons[i]
+            local b=self.buttons[i] or (self.rowPool and self.rowPool[i])
+            if b then self.buttons[i]=b;if self.rowPool then self.rowPool[i]=nil end end
             if not b then
                 b=CreateFrame("Button",nil,area);b:SetHeight(22)
                 b.name=label(b,"GameFontHighlightSmall");b.name:SetPoint("LEFT",4,0);b.name:SetPoint("RIGHT",-75,0);b.name:SetWordWrap(false)
@@ -308,7 +311,7 @@ function U:Build()
             end
             b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*23);b:SetPoint("TOPRIGHT",0,-(i-1)*23)
         end
-        for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.buttons[i]=nil end
+        for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.rowPool=self.rowPool or {};self.rowPool[i]=self.buttons[i];self.buttons[i]=nil end
         infoChild:SetWidth(math.max(100,infoScroll:GetWidth()));infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4))
         self.reagentChild:SetWidth(math.max(100,reagentScroll:GetWidth()))
         self:RefreshList()
@@ -334,12 +337,13 @@ function U:Start()
     if self.started then return end
     self.started=true
     self:Build()
+    if self.StartMinimap then self:StartMinimap() end
     local timer=CreateFrame("Frame")
     timer:SetScript("OnUpdate",function(_,elapsed)
         if not self.frame:IsShown() then return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
         if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
-        if self.scan then self:ScanTick() end
+        if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
     end)
     local function mapHook()
         if self.mapHooked or not WorldMapFrame or not WorldMapFrame.HookScript then return end
@@ -350,6 +354,7 @@ function U:Start()
     mapHook()
     table.insert(A.listeners,function(event)
         mapHook()
+        if event=="PLAYER_LOGIN" and self.StartMinimap then self:StartMinimap() end
         if event=="TRADE_SKILL_SHOW" then
             self.session=true;self.suppress=false
             if settings().autoOpen~=false then self:Show() end
@@ -360,6 +365,6 @@ function U:Start()
             self:CancelScan();if self.frame:IsShown() then self:RefreshList() end
         elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" or event=="NEW_RECIPE_LEARNED" or event=="SKILL_LINES_CHANGED" or event=="BAG_UPDATE_DELAYED" then
             if self.session and self.frame:IsShown() then self.delay=.25 end
-        elseif event=="ITEM_DATA_LOAD_RESULT" and self.frame:IsShown() and not self.scan then self:Details(self.row) end
+        elseif event=="ITEM_DATA_LOAD_RESULT" and self.frame:IsShown() and not self.scan then self.detailDirty=true end
     end)
 end

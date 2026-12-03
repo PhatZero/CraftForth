@@ -21,4 +21,5 @@ Data/Generated/Meta.lua
 Data/Catalog.lua
 UI/CraftingModel.lua
 UI/Window.lua
+UI/Minimap.lua
 Core/Bootstrap.lua

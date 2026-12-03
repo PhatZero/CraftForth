@@ -48,7 +48,8 @@ end
 -- The planner must not confuse static existence with live availability or known recipes.
 function C.Eligible(r,live,skill)
     if not r or not r.complete or not live or live.learned~=true or live.id~=r.id or live.professionID~=r.professionID then return false end
-    if live.schematicComplete~=true then return false end
+    if live.schematicComplete~=true or live.currentSchematicComplete==false then return false end
+    if type(skill)~="number" or skill<0 or skill>=300 then return false end
     local color=C.Difficulty(r,skill)
     return color~=nil and color~="gray"
 end
@@ -67,6 +68,17 @@ function C.MergeObservation(cache,pid,recipe)
     prev.currentSchematicComplete=recipe.schematicComplete==true
     cache[pid][recipe.id]=prev
     return true
+end
+-- General primary-profession rank references; live training rules override these.
+local crafting={[171]=true,[164]=true,[333]=true,[202]=true,[165]=true,[197]=true}
+local gathering={[182]=true,[186]=true,[393]=true}
+local ranks={{cap=75,skill=0,craftLevel=0,gatherLevel=0},{cap=150,skill=50,craftLevel=10,gatherLevel=0},{cap=225,skill=125,craftLevel=20,gatherLevel=10},{cap=300,skill=200,craftLevel=35,gatherLevel=25}}
+function C.NextRankHint(pid,cap)
+    if not crafting[pid] and not gathering[pid] then return nil end
+    if type(cap)~="number" then return nil end
+    for _,r in ipairs(ranks) do
+        if r.cap>cap then return {cap=r.cap,requiredSkill=r.skill,requiredLevel=crafting[pid] and r.craftLevel or r.gatherLevel,verifiedLive=false,source="Icy Veins Forever professions overview"} end
+    end
 end
 function C.Diagnostics()
     local m=C.Meta()

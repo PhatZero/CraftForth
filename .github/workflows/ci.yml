@@ -19,6 +19,8 @@ jobs:
         run: lua5.1 tests/bootstrap.lua
       - name: Test Forever API adapter
         run: lua5.1 tests/forever_api.lua
+      - name: Validate generated profession catalog
+        run: lua5.1 tests/catalog.lua
       - name: Package development build
         run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4

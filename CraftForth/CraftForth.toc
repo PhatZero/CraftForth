@@ -7,4 +7,16 @@
 ## OptionalDeps: Auctionator
 
 API/Forever.lua
+Data/Generated/P129.lua
+Data/Generated/P164.lua
+Data/Generated/P165.lua
+Data/Generated/P171.lua
+Data/Generated/P185.lua
+Data/Generated/P186.lua
+Data/Generated/P197.lua
+Data/Generated/P202.lua
+Data/Generated/P333.lua
+Data/Generated/Items.lua
+Data/Generated/Meta.lua
+Data/Catalog.lua
 Core/Bootstrap.lua

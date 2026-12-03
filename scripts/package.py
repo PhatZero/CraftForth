@@ -5,7 +5,7 @@ version = validate()
 out = ROOT / "dist"
 out.mkdir(exist_ok=True)
 target = out / f"CraftForth-{version}.zip"
-files = [TOC, *manifest_files()]
+files = [TOC, *manifest_files(), ADDON / 'THIRD_PARTY_LICENSE.txt']
 with ZipFile(target, "w", ZIP_DEFLATED) as archive:
     for p in sorted(files):
         archive.write(p, p.relative_to(ROOT).as_posix())

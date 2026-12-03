@@ -9,3 +9,6 @@
 - Add Forever API capability detection and normalized skill, recipe, bag, item and price readers.
 - Add guarded event registration and /cf api diagnostics; keep native crafting UI unchanged.
 - Add API contract regression tests; live client verification pending.
+
+- Import 2485 client-derived profession-recipe records and 4151 linked item records with source attribution.
+- Add reproducible generator, catalog indexes, search, conservative live-eligibility gate and regression tests.

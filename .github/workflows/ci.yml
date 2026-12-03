@@ -1,0 +1,27 @@
+name: Validate and package local QA build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Validate manifest and syntax
+        run: python3 scripts/validate.py
+      - name: Run bootstrap regression tests
+        run: lua5.1 tests/bootstrap.lua
+      - name: Package development build
+        run: python3 scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CraftForth-local-QA
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14

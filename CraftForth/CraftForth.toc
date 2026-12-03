@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: CraftForth
+## Notes: Profession management for WoW: Forever
+## Author: PhatZero
+## Version: 0.1.0-dev
+## SavedVariables: CraftForthDB
+## OptionalDeps: Auctionator
+
+Core/Bootstrap.lua

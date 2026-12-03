@@ -1,0 +1,42 @@
+local addonName, ns = ...
+ns = ns or {}
+ns.version = "0.1.0-dev"
+ns.schemaVersion = 1
+
+function ns.InitializeDB(existing)
+    if type(existing) ~= "table" then existing = {} end
+    local schema = tonumber(existing.schemaVersion) or 0
+    if schema > ns.schemaVersion then
+        return nil, "Saved data belongs to a newer CraftForth version."
+    end
+    if type(existing.settings) ~= "table" then existing.settings = {} end
+    if type(existing.characters) ~= "table" then existing.characters = {} end
+    if type(existing.markets) ~= "table" then existing.markets = {} end
+    existing.schemaVersion = ns.schemaVersion
+    return existing
+end
+
+function ns.Print(message)
+    if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+        DEFAULT_CHAT_FRAME:AddMessage("|cFFD9B267CraftForth:|r " .. tostring(message))
+    end
+end
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("ADDON_LOADED")
+frame:SetScript("OnEvent", function(self, event, name)
+    if event ~= "ADDON_LOADED" or name ~= addonName then return end
+    self:UnregisterEvent("ADDON_LOADED")
+    local db, err = ns.InitializeDB(CraftForthDB)
+    if not db then
+        ns.Print(err)
+        return
+    end
+    CraftForthDB = db
+    ns.db = db
+    SLASH_CRAFTFORTH1 = "/craftforth"
+    SLASH_CRAFTFORTH2 = "/cf"
+    SlashCmdList.CRAFTFORTH = function()
+        ns.Print("Development build " .. ns.version .. "; profession interface not implemented yet.")
+    end
+end)

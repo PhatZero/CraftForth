@@ -37,8 +37,11 @@ frame:SetScript("OnEvent", function(self, event, name)
     SLASH_CRAFTFORTH1 = "/craftforth"
     SLASH_CRAFTFORTH2 = "/cf"
     if ns.API then ns.API.Start() end
+    if ns.Inventory then ns.Inventory.Start() end
     if ns.UI then ns.UI:Start() end
     SlashCmdList.CRAFTFORTH = function(message)
+        if message == "inventory" and ns.Inventory then ns.Inventory.Diagnostics();return end
+        if message == "materials" and ns.UI then ns.UI:Show();ns.UI:ShowMaterials();return end
         if message == "minimap" and ns.UI then ns.UI:ToggleMinimap();return end
         if message == "data" and ns.Catalog then ns.Catalog.Diagnostics(); return end
         if message == "api" and ns.API then ns.API.Diagnostics(); return end

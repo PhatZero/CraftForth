@@ -191,8 +191,12 @@ end
 function A.Bags()
     local n=integer(NUM_BAG_SLOTS)
     if not n then return nil,"bag_count_unavailable" end
+    local ids,seen={},{}
+    for bag=0,n do ids[#ids+1]=bag;seen[bag]=true end
+    local reagent=Enum and Enum.BagIndex and integer(Enum.BagIndex.ReagentBag)
+    if reagent and not seen[reagent] then ids[#ids+1]=reagent end
     local counts,rows={},{}
-    for bag=0,n do
+    for _,bag in ipairs(ids) do
         local items,err=A.Container(bag)
         if not items then return nil,err end
         for _, item in ipairs(items) do
@@ -266,7 +270,7 @@ function A.RequestCraft(id,quantity,pid,enabled)
     return true
 end
 
-local events={"PLAYER_LOGIN","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
+local events={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BANK_TABS_CHANGED","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
     "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","TRADE_SKILL_DATA_SOURCE_CHANGING","NEW_RECIPE_LEARNED",
     "BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","AUCTION_HOUSE_SHOW",
     "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT"}

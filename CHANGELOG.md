@@ -15,3 +15,6 @@
 
 - Add dark steel/gold crafting window, profession selector, search, filters, favorites, reagent details and native fallback.
 - Add opt-in experimental standard crafting and crafting model tests.
+
+- Add character-scoped bag and bank snapshots, shared bank deduplication, skill/recipe observations, material reservations and dependency expansion.
+- Add Materials screen, source tooltips, missing quantities and inventory regression tests.

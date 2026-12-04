@@ -7,7 +7,7 @@
 - [ ] 5. Forever API compatibility layer implemented; live-client verification and crafting actions pending
 - [ ] 6. Static Forever catalog and generator implemented; baseline catalog CI passed ([run 5](https://github.com/PhatZero/CraftForth/actions/runs/47131850025)); supplemental sources and live verification pending
 - [ ] 7. Crafting UI, minimap, native fallback and guarded craft request implemented; CI passed ([run 8](https://github.com/PhatZero/CraftForth/actions/runs/47231347319)); live QA and native-frame replacement pending
-- [ ] 8. Inventory and material accounting
+- [ ] 8. Inventory engine and materials UI implemented; live bank/alt and interface QA pending
 - [ ] 9. Native AH pricing and optional integrations
 - [ ] 10. Dynamic full-route leveling optimization
 - [ ] 11. Crafting queue and shopping list

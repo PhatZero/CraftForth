@@ -57,6 +57,7 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    if self.HideMaterials then self:HideMaterials() end
     self:CancelScan()
     self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false
     self:RefreshList()
@@ -108,6 +109,7 @@ function U:ScanTick()
     scan.i=scan.i+25
     if scan.i>#scan.ids then
         self.scan=nil
+        if ns.Inventory then ns.Inventory.ObserveRecipes(ctx,self.live,scan.source) end
         self:Message("Live recipe view • "..(scan.source=="filtered_api" and "native filters may limit results" or scan.source=="catalog_probe" and "catalog probe; live coverage may be incomplete" or "API enumeration"))
         self:RefreshList()
     end
@@ -202,7 +204,17 @@ function U:Details(row)
             b.name:SetText((s.required==false and "Optional: " or "")..table.concat(names," / "))
             b.count:SetText((have~=nil and tostring(have) or "?").." / "..need)
             tint(b.count,have and have>=need and colors.green or have and {1,.35,.35} or nil)
-            itemTooltip(b,one);b:Show();y=y+25
+            itemTooltip(b,one)
+            if one and ns.Inventory then
+                b:SetScript("OnEnter",function(btn)
+                    if not GameTooltip then return end
+                    GameTooltip:SetOwner(btn,"ANCHOR_RIGHT");pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..one)
+                    for _,src in ipairs(ns.Inventory.Sources(one)) do GameTooltip:AddLine(src.label..": "..tostring(src.count or "?").." ("..src.state..")",.85,.8,.65) end
+                    local reserved=ns.Inventory.Reserved(one);if reserved>0 then GameTooltip:AddLine("Reserved: "..reserved,1,.75,.25) end
+                    GameTooltip:Show()
+                end)
+            end
+            b:Show();y=y+25
         end
         for i=#slots+1,#self.reagents do self.reagents[i]:Hide() end
         self.reagentChild:SetHeight(math.max(1,y))
@@ -254,6 +266,9 @@ function U:Build()
         local b=button(left,name,144,25,function() self:OpenProfession(id) end)
         b:SetPoint("TOPLEFT",8,-30-(i-1)*29);self.profButtons[id]=b
     end
+    self.materialButton=button(left,"Materials",144,25,function() if self.materials and self.materials:IsShown() then self:HideMaterials() else self:ShowMaterials() end end)
+    self.materialButton:SetPoint("TOPLEFT",8,-298)
+    self.recipeListPanel=list;self.recipeDetailPanel=right
     local mapLabel=label(left,"GameFontHighlightSmall");mapLabel:SetPoint("BOTTOMLEFT",8,12);mapLabel:SetText("/cf   Toggle window")
     self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
     self.skillText=label(list,"GameFontHighlightSmall");self.skillText:SetPoint("TOPRIGHT",-8,-12)
@@ -354,6 +369,7 @@ function U:Start()
         if not self.frame:IsShown() then return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
         if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
+        if self.materials and self.materials:IsShown() and ns.Inventory and self.materialRevision~=ns.Inventory.revision then self:RefreshMaterials() end
         if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
     end)
     local function mapHook()

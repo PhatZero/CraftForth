@@ -50,6 +50,7 @@ function U:HideMaterials()
 end
 function U:ShowMaterials()
     if not self.frame or not self.frame:IsShown() then return end
+    if self.HideMarket then self:HideMarket() end
     self:BuildMaterials();self.recipeListPanel:Hide();self.recipeDetailPanel:Hide()
     self.materials:Show();self:RefreshMaterials()
 end

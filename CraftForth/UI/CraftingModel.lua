@@ -118,3 +118,26 @@ function M.Price(row,stock,crafts)
     local qty=row.live.quantityMin
     return cost,output and qty and output.unitCopper*qty or nil
 end
+
+-- Headers are presentation records, not craftable recipes.
+function M.Group(rows,collapsed)
+    local groups,order={},{}
+    for _,r in ipairs(rows) do
+        local id=r.live and r.live.categoryID
+        local key=id and tostring(id) or "unknown"
+        local g=groups[key]
+        if not g then
+            local name=id and ns.API.Category(id)
+            g={key=key,name=name or (id and ("Category "..id) or "Uncategorized"),rows={}}
+            groups[key]=g;order[#order+1]=g
+        end
+        g.rows[#g.rows+1]=r
+    end
+    table.sort(order,function(a,b) if a.key=="unknown" then return false elseif b.key=="unknown" then return true end;if a.name~=b.name then return a.name<b.name end;return a.key<b.key end)
+    local result={}
+    for _,g in ipairs(order) do
+        result[#result+1]={header=true,key=g.key,name=g.name,count=#g.rows}
+        if not collapsed[g.key] then for _,r in ipairs(g.rows) do result[#result+1]=r end end
+    end
+    return result
+end

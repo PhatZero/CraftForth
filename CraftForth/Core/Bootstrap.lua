@@ -1,6 +1,6 @@
 local addonName, ns = ...
 ns = ns or {}
-ns.version = "1.0a5"
+ns.version = "1.0a6"
 ns.schemaVersion = 1
 
 function ns.InitializeDB(existing)
@@ -65,6 +65,9 @@ frame:SetScript("OnEvent", function(self, event, name)
             return
         end
         if message=="refresh" and ns.UI then ns.UI:RefreshProfession();return end
+        if message=="replace off" and ns.UI then
+            ns.db.settings.craftingUI.autoOpen=false;ns.UI:Native();ns.Print("Automatic replacement disabled.");return
+        end
         if message=="native" and ns.UI then ns.UI:Native();return end
         if message=="version" then ns.Print(ns.version.." (local QA)");return end
         local discoveryModes={collection="Collection",gathering="Gathering",camping="Camping",perks="Perks"}

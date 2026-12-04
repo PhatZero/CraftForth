@@ -20,6 +20,18 @@ GetCraftableCount=function() return 0 end,
 GetFilteredRecipeIDs=function() return {3,2,3} end,
 CraftRecipe=function() error("must not be called") end}
 assert(A.ProfessionContext().id==171)
+C_TradeSkillUI.GetChildProfessionInfo=function() return {professionID=999,skillLevel=0,maxSkillLevel=0} end
+assert(A.ProfessionContext().skill==50 and A.ProfessionContext().maxSkill==75)
+C_TradeSkillUI.GetProfessionInfoByRecipeID=function() return {professionID=999,parentProfessionID=171} end
+assert(A.Recipe(3).professionID==171)
+C_TradeSkillUI.GetProfessionInfoByRecipeID=function() return {professionID=999} end
+assert(A.BindRecipe(A.Recipe(3),A.ProfessionContext()))
+C_TradeSkillUI.GetProfessionInfoByRecipeID=function() return nil end
+assert(A.CurrentRecipe(3,A.ProfessionContext()).professionID==171)
+assert(not A.CurrentRecipe(9999,A.ProfessionContext()))
+C_TradeSkillUI.GetProfessionInfoByRecipeID=function() return {professionID=333} end
+assert(not A.CurrentRecipe(3,A.ProfessionContext()))
+C_TradeSkillUI.GetProfessionInfoByRecipeID=nil
 local ids,source=A.RecipeIDs()
 assert(#ids==2 and ids[1]==2 and source=="filtered_api")
 C_TradeSkillUI.IsDataSourceChanging=function() return true end

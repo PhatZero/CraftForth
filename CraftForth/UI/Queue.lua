@@ -76,6 +76,7 @@ function U:BuildQueue()
     p:Hide()
 end
 function U:ShowQueue(view)
+    if self.HideProfit then self:HideProfit() end
     if not self.frame or not self.frame:IsShown() then return end
     if self.HideLeveling then self:HideLeveling() end
     if self.HideMarket then self:HideMarket() end

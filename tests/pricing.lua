@@ -19,7 +19,7 @@ assert(P.Buy(1,3).cost==12 and P.Buy(1,3).source=="vendor_observation")
 local x=P.RecipeCost({[1]=3,[2]=2},{[1]=2,[2]=2})
 assert(x.cash==6 and x.value==nil and x.missing[1]==1)
 assert(P.RecipeCost({[2]=1},{}).cash==nil)
-assert(P.Net(100,5)==95 and P.VendorSell(1)==3)
+assert(P.Net(100,5)==95 and P.Net(198,5)==189 and P.VendorSell(1)==3)
 assert(P.SetHouse("neutral") and P.Cut()==15 and not P.Quote(1,1,{allowAuctionator=true}))
 assert(P.SetHouse("faction") and P.Quote(1,1).cost==10)
 GetServerTime=function() return 200000 end

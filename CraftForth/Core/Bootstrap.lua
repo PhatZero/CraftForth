@@ -42,6 +42,8 @@ frame:SetScript("OnEvent", function(self, event, name)
     if ns.Queue then ns.Queue.Start() end
     if ns.UI then ns.UI:Start() end
     SlashCmdList.CRAFTFORTH = function(message)
+        local discoveryModes={collection="Collection",gathering="Gathering",camping="Camping",perks="Perks"}
+        if discoveryModes[message] and ns.UI then ns.UI:Show();ns.UI:ShowDiscovery(discoveryModes[message]);return end
         if message == "profit" and ns.UI then ns.UI:Show();ns.UI:ShowProfit();return end
         if message == "queue" and ns.UI then ns.UI:Show();ns.UI:ShowQueue("Queue");return end
         if message == "shopping" and ns.UI then ns.UI:Show();ns.UI:ShowQueue("Shopping");return end

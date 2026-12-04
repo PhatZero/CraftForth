@@ -64,6 +64,7 @@ end
 function E.Sale(id,qty,opts)
     opts=opts or {};if not pos(qty) then return nil end
     local vendor,vs=P.VendorSell(id)
+    if not pos(vendor) then vendor=nil;vs=nil end
     local ask=E.Ask(id,opts);local trade=E.Tradable(id)
     local cut=opts.cut or P.Cut()
     if not int(cut) or cut>100 then return nil end

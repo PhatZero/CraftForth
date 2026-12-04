@@ -32,6 +32,7 @@ function U:BuildLeveling()
     local generate=button(p,"Generate / Refresh",130,function() self:LevelingChanged(true) end);generate:SetPoint("LEFT",buffer,"RIGHT",8,0)
     self.levelNext=button(p,"Next recipe",94,function() self:LevelingNext() end);self.levelNext:SetPoint("LEFT",generate,"RIGHT",6,0)
     local view=button(p,"Route",95,function(b) self.levelView=self.levelView=="Route" and "Materials" or "Route";b:SetText(self.levelView);self:RenderLeveling() end);view:SetPoint("LEFT",self.levelNext,"RIGHT",6,0)
+    self.levelQueue=button(p,"Queue route",100,function() self:QueueImport() end);self.levelQueue:SetPoint("LEFT",view,"RIGHT",6,0)
     self.levelView="Route"
     self.levelStatus=label(p);self.levelStatus:SetPoint("TOPLEFT",12,-145);self.levelStatus:SetPoint("TOPRIGHT",-12,-145);self.levelStatus:SetWordWrap(true)
     local scroll=CreateFrame("ScrollFrame",nil,p,"UIPanelScrollFrameTemplate");scroll:SetPoint("TOPLEFT",12,-188);scroll:SetPoint("BOTTOMRIGHT",-30,12);self.levelScroll=scroll
@@ -57,6 +58,7 @@ function U:LoadLevelingPrefs()
     self.levelLoading=false;self.levelPlan=nil;self.levelJob=nil;self.levelActive=p and p.active==true or false;self.levelFingerprint=nil
 end
 function U:ShowLeveling()
+    if self.HideQueue then self:HideQueue() end
     if not self.frame or not self.frame:IsShown() then return end
     if self.HideMarket then self:HideMarket() end;if self.HideMaterials then self:HideMaterials() end
     self:BuildLeveling();self.recipeListPanel:Hide();self.recipeDetailPanel:Hide();self.levelPanel:Show()
@@ -83,7 +85,7 @@ function U:LevelingStart(ctx,fp)
     if not p or not own(ctx) or not ctx.skill or not ctx.maxSkill or not self.session then self.levelStatus:SetText("Open your own learned profession to generate a route.");return end
     if p.target<ctx.skill then p.target=ctx.skill;self.levelLoading=true;self.levelTarget:SetText(tostring(ctx.skill));self.levelLoading=false end
     local unlocked=I.UnlockedCounts()
-    local stock=unlocked and I.AvailableCounts(unlocked,"leveling:"..self.pid)
+    local stock=unlocked and I.AvailableCounts(unlocked,ns.Queue and ns.Queue.key or ("leveling:"..self.pid))
     if not stock then self.levelStatus:SetText("Waiting for a valid unlocked bag inventory scan.");return end
     local live={}
     for id,r in pairs(self.live or {}) do if r.learned~=true or A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",id)==true then live[id]=r end end
@@ -138,6 +140,7 @@ function U:RenderLeveling()
     local plan=self.levelPlan;local lines={}
     local p=prefs(self.pid)
     self.levelTitle:SetText("Dynamic Leveling | "..(self.heading and self.heading:GetText() or tostring(self.pid)))
+    self.levelQueue:SetEnabled(plan~=nil and #plan.steps>0)
     self.levelNext:SetEnabled(plan~=nil and #plan.steps>0 and plan.steps[1].from<plan.cap and not plan.steps[1].conditional)
     if not plan then lines[1]="Generate a plan after opening your own profession. Prices use the selected market; only unlocked bag stock is automatically included."
     else

@@ -33,6 +33,10 @@ assert(owned.plan.cash==0 and owned.plan.value==nil and owned.profit==nil)
 local s=E.Sale(3,2,{failed=1});assert(s.auction==nil and s.vendor==60)
 C_Item.GetItemInfo=function() return "Bound",nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,1 end
 s=E.Sale(3,2,{deposit=0});assert(s.auction==nil and s.vendor==60 and s.trade==false)
+local vendorOnly=E.Evaluate(b,1,{}, {[2]={a}}, {})
+assert(vendorOnly.sale.preferred=="Vendor only priced" and vendorOnly.upfront==20 and vendorOnly.profit==10)
+assert(E.Sale(3,1,{cut=101})==nil)
+assert(E.Recipe({id=1,professionID=171,learned=true,schematicComplete=true,recipeType=1,outputItemID=3,quantityMin=1})==nil)
 C_Item.GetItemInfo=function() return "Item",nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,nil,0 end
 book.history[3]={{at=100,quantity=20},{at=200,quantity=12}};assert(E.Supply(3).change==-8)
 assert(E.Sort({unknown,r},"Profit")[1]==r)

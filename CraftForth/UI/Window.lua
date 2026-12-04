@@ -51,11 +51,6 @@ function U:Persist()
     local scale=self.frame:GetEffectiveScale()/UIParent:GetEffectiveScale()
     if x and y and px and py and scale>0 then s.x=x-px/scale;s.y=y-py/scale end;s.width=self.frame:GetWidth();s.height=self.frame:GetHeight()
 end
-function U:Native()
-    self.suppress=true;self.mapHidden=false;self.combatHidden=false
-    self.frame:Hide()
-    -- Never hide or manipulate the native profession frame in this initial QA build.
-end
 function U:OpenProfession(pid)
     if self.HideDiscovery then self:HideDiscovery() end
     if self.HideProfit then self:HideProfit() end
@@ -261,14 +256,14 @@ function U:Build()
     f:SetFrameStrata("DIALOG");f:EnableMouse(true);bg(f,.075,.09,.11,1)
     if f.SetBackdrop then f:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12});f:SetBackdropBorderColor(unpack(gold)) end
     f:Hide()
-    local header=CreateFrame("Frame",nil,f);header:SetPoint("TOPLEFT",8,-5);header:SetPoint("TOPRIGHT",-210,-5);header:SetHeight(32)
+    local header=CreateFrame("Frame",nil,f);header:SetPoint("TOPLEFT",8,-5);header:SetPoint("TOPRIGHT",-250,-5);header:SetHeight(32)
     header:EnableMouse(true);header:RegisterForDrag("LeftButton");header:SetScript("OnDragStart",function() f:StartMoving() end)
     header:SetScript("OnDragStop",function() f:StopMovingOrSizing();self:Persist() end)
     local emblem=header:CreateTexture(nil,"ARTWORK");emblem:SetSize(26,26);emblem:SetPoint("LEFT",6,0);emblem:SetTexture("Interface\\AddOns\\CraftForth\\Media\\Icon")
-    local logo=label(header,"GameFontNormalLarge");logo:SetPoint("LEFT",emblem,"RIGHT",7,0);logo:SetText("CraftForth  |  1.0a1");tint(logo,gold)
-    local close=button(f,"X",28,25,function() self:Native() end);close:SetPoint("TOPRIGHT",-10,-8)
+    local logo=label(header,"GameFontNormalLarge");logo:SetPoint("LEFT",emblem,"RIGHT",7,0);logo:SetText("CraftForth  |  "..ns.version);tint(logo,gold)
+    local close=button(f,"X",28,25,function() self:Close() end);close:SetPoint("TOPRIGHT",-10,-8)
     local native=button(f,"Default UI",95,25,function() self:Native() end);native:SetPoint("RIGHT",close,"LEFT",-6,0)
-    local auto=button(f,s.autoOpen==false and "Auto: OFF" or "Auto: ON",82,25,function(b) s.autoOpen=s.autoOpen==false;b:SetText(s.autoOpen and "Auto: ON" or "Auto: OFF") end)
+    local auto=button(f,s.autoOpen==false and "Replace: OFF" or "Replace: ON",105,25,function(b) s.autoOpen=s.autoOpen==false;b:SetText(s.autoOpen and "Replace: ON" or "Replace: OFF");if not s.autoOpen then self:Native() else self.suppress=false;self:ClaimNative() end end)
     auto:SetPoint("RIGHT",native,"LEFT",-6,0)
     local left=CreateFrame("Frame",nil,f);left:SetPoint("TOPLEFT",12,-45);left:SetPoint("BOTTOMLEFT",12,40);left:SetWidth(160);bg(left,.12,.14,.17)
     local list=CreateFrame("Frame",nil,f);list:SetPoint("TOPLEFT",left,"TOPRIGHT",8,0);list:SetPoint("BOTTOMRIGHT",f,"BOTTOM",35,40);bg(list,.11,.13,.16)
@@ -367,7 +362,10 @@ function U:Build()
     end
     f:SetScript("OnSizeChanged",function() if f:IsShown() then self:Layout() end end)
     f:SetScript("OnShow",function() self:Layout() end)
-    f:SetScript("OnHide",function() if GameTooltip then GameTooltip:Hide() end end)
+    f:SetScript("OnHide",function()
+        if GameTooltip then GameTooltip:Hide() end
+        if not self.intentionalHide and not self.mapHidden and not self.combatHidden and self.nativeState then self:Close() end
+    end)
     if type(UISpecialFrames)=="table" then table.insert(UISpecialFrames,"CraftForthWindow") end
     self:Message("Open a learned profession. Use All to browse reference recipes.")
 end
@@ -375,11 +373,11 @@ function U:Show()
     self:Build()
     if (InCombatLockdown and InCombatLockdown()) or (WorldMapFrame and WorldMapFrame:IsShown()) then return end
     self.suppress=false;self.frame:Show()
-    if self.session then self:BeginScan() end
+    if self.session then self:BeginScan();if settings().autoOpen~=false then self:ClaimNative() end end
 end
 function U:Toggle()
     self:Build()
-    if self.frame:IsShown() then self:Native() else self:Show() end
+    if self.frame:IsShown() then self:Close() else self:Show() end
 end
 function U:Start()
     if self.started then return end
@@ -388,9 +386,11 @@ function U:Start()
     if self.StartMinimap then self:StartMinimap() end
     local timer=CreateFrame("Frame")
     timer:SetScript("OnUpdate",function(_,elapsed)
+        self.nativeCheck=(self.nativeCheck or 0)-elapsed
+        if self.nativeCheck<=0 then self.nativeCheck=.15;if self.NativeTick and settings().autoOpen~=false then self:NativeTick() elseif self.nativeRestorePending then self:RestoreNative() end end
         if not self.frame:IsShown() then return end
         if InCombatLockdown and InCombatLockdown() then self.combatHidden=true;self.frame:Hide();return end
-        if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
+        if WorldMapFrame and WorldMapFrame:IsShown() then self.mapHidden=true;self.frame:Hide();return end
         if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
         if ns.Pricing and self.priceRevision~=ns.Pricing.revision then
             self.priceRevision=ns.Pricing.revision
@@ -420,15 +420,17 @@ function U:Start()
             if self.frame:IsShown() then self.combatHidden=true;self.frame:Hide() end
             return
         elseif event=="PLAYER_REGEN_ENABLED" then
-            if self.combatHidden then self.combatHidden=false;if not self.suppress and not (WorldMapFrame and WorldMapFrame:IsShown()) then self:Show() end end
+            if self.nativeRestorePending then self:RestoreNative() end
+            if self.combatHidden then self.combatHidden=false;if not self.suppress then if WorldMapFrame and WorldMapFrame:IsShown() then self.mapHidden=true else self:Show() end end end
             return
         end
+        if event=="PLAYER_LOGOUT" then self:RestoreNative();return end
         if event=="TRADE_SKILL_SHOW" then
             self.session=true;self.suppress=false
             if settings().autoOpen~=false then self:Show() end
             self.delay=.25
         elseif event=="TRADE_SKILL_CLOSE" then
-            self.session=false;self.delay=nil;self:CancelScan();self.frame:Hide();self.mapHidden=false;self.combatHidden=false
+            self.session=false;self.delay=nil;self:RestoreNative();self:CancelScan();self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil;self.mapHidden=false;self.combatHidden=false
         elseif event=="TRADE_SKILL_DATA_SOURCE_CHANGING" then
             self:CancelScan();if self.frame:IsShown() then self:RefreshList() end
         elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" or event=="NEW_RECIPE_LEARNED" or event=="SKILL_LINES_CHANGED" or event=="BAG_UPDATE_DELAYED" then

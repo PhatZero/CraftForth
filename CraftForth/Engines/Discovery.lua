@@ -3,7 +3,7 @@ local D,C,I,A,P=ns.ProfessionReference,ns.Catalog,ns.Inventory,ns.API,ns.Pricing
 local E={}
 ns.Discovery=E
 local function safe(v) if type(issecretvalue)=="function" and issecretvalue(v) then return nil end;return v end
-local function int(n) return type(n)=="number" and n==n and n>=0 and n<math.huge and n%1==0 end
+local function int(n) n=safe(n);return type(n)=="number" and n==n and n>=0 and n<math.huge and n%1==0 end
 local function own(c) return c and c.linked~=true and c.guild~=true and c.npc~=true and c.guildMember~=true end
 local function norm(s) return string.lower(tostring(s or "")):gsub("[^%w]","") end
 function E.Collection(pid,cache,live,verified)
@@ -90,6 +90,7 @@ end
 function E.Camp(U)
     local out={}
     local free=I.UnlockedCounts();free=free and I.AvailableCounts(free)
+    local bags=I.BagCounts()
     for _,v in ipairs(D.Camp) do
         local pid,rank,name=v[1],v[2],v[3]
         local skill=A.Skill(pid)
@@ -113,13 +114,16 @@ function E.Camp(U)
         if live and live.schematicComplete then req=I.Requirements(live.slots,1);source="live"
         elseif r and r.complete then req={};for _,m in ipairs(r.reagents or {}) do req[m.itemID]=(req[m.itemID] or 0)+m.quantity end;source="reference" end
         local cost=req and P.RecipeCost(req,free or {},{allowAuctionator=ns.db.settings.auctionatorFallback==true})
-        out[#out+1]={pid=pid,skill=rank,name=name,benefit=v[4],recipe=r,live=live,status=status,rank=skill and skill.rank,req=req,source=source,cash=free and cost and cost.cash or nil,held=(live and live.outputItemID or r and r.outputItemID) and I.BagCounts() and (I.BagCounts()[live and live.outputItemID or r.outputItemID] or 0)}
+        local output=live and live.outputItemID or r and r.outputItemID
+        local held=output and bags and (bags[output] or 0)
+        local cooldown=held and held>0 and E.ItemCooldown(output) or nil
+        out[#out+1]={pid=pid,skill=rank,name=name,benefit=v[4],recipe=r,live=live,status=status,rank=skill and skill.rank,req=req,source=source,cash=free and cost and cost.cash or nil,held=held,cooldown=cooldown}
     end
     return out
 end
 function E.Currency()
     local r=safe(A.Call(C_CurrencyInfo,"GetCurrencyInfo",3402))
-    if type(r)=="table" and type(r.name)=="string" and norm(safe(r.name))=="merchantsfavor" and int(safe(r.quantity)) then return r.quantity end
+    if type(r)=="table" and type(safe(r.name))=="string" and norm(safe(r.name))=="merchantsfavor" and int(safe(r.quantity)) then return safe(r.quantity) end
 end
 function E.Legacy()
     local result={}
@@ -137,13 +141,20 @@ function E.Legacy()
                 if type(node)=="table" and type(node.activeEntry)=="table" and int(node.activeRank) then
                     local entry=A.Call(C_Traits,"GetEntryInfo",config,node.activeEntry.entryID)
                     local def=type(entry)=="table" and A.Call(C_Traits,"GetDefinitionInfo",entry.definitionID)
-                    local name=type(def)=="table" and (def.overrideName or A.Call(C_Spell,"GetSpellName",def.spellID))
-                    if D.Perks[name] then result[name]=node.activeRank end
+                    local name=type(def)=="table" and (safe(def.overrideName) or safe(A.Call(C_Spell,"GetSpellName",def.spellID)))
+                    if type(name)=="string" and D.Perks[name] then result[name]=safe(node.activeRank) end
                 end
             end
         end
     end
     return result
+end
+function E.ItemCooldown(id)
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local start,duration,enabled=A.Call(C_Container,"GetItemCooldown",id)
+    start,duration,enabled=safe(start),safe(duration),safe(enabled)
+    local now=safe(A.Call(_G,"GetTime"))
+    if type(start)=="number" and type(duration)=="number" and enabled==1 and type(now)=="number" and start>=0 and duration>=0 then return math.max(0,math.ceil(start+duration-now)) end
 end
 function E.CampAura(id)
     if InCombatLockdown and InCombatLockdown() then return nil end

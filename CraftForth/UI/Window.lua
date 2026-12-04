@@ -38,6 +38,7 @@ local function settings()
     local s=ns.db.settings.craftingUI
     if type(s.favorites)~="table" then s.favorites={} end
     if s.customCraft==nil then s.customCraft=true end
+    if s.autoOpen==nil then s.autoOpen=true end
     return s
 end
 local function finite(v,default,min,max)
@@ -60,12 +61,14 @@ function U:OpenProfession(pid)
     if self.HideMarket then self:HideMarket() end
     if self.HideMaterials then self:HideMaterials() end
     self:CancelScan()
-    self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false
+    self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false;self.emptyRetries=0
+    self.filter="Learned";self.filterButton:SetText(self.filter)
     self:RefreshList()
     if InCombatLockdown and InCombatLockdown() then self:Message("Cannot open a profession in combat.");return end
     local skill=A.Skill(pid)
     local info=A.Call(C_TradeSkillUI,"GetProfessionInfoBySkillLineID",pid)
-    local rank=skill and skill.rank or type(info)=="table" and info.skillLevel
+    local rank=skill and skill.rank
+    if not rank or rank<=0 then rank=type(info)=="table" and info.skillLevel end
     if type(rank)~="number" or rank<1 then self:Message("Reference catalog. Select All to browse, or open a learned profession to craft.");return end
     if type(C_TradeSkillUI)=="table" and type(C_TradeSkillUI.OpenTradeSkill)=="function" then
         if type(ProfessionsFrame_LoadUI)=="function" then pcall(ProfessionsFrame_LoadUI) end
@@ -81,42 +84,63 @@ function U:CancelScan()
 end
 function U:BeginScan()
     if not self.session then self:CancelScan();return end
-    local ctx=A.ProfessionContext()
-    if not ctx then self:CancelScan();return end
-    if ctx.id~=self.pid then self.pid=ctx.id;self.selected=nil;self.offset=0;self.qty=1 end
-    local ids,source=A.RecipeIDs()
-    if not ids then
-        ids={};source="catalog_probe"
-        for _,r in ipairs(ns.Catalog.List(ctx.id)) do ids[#ids+1]=r.id end
-        if #ids==0 then self:CancelScan();self:Message("No recipe enumeration available. Use Default UI.");return end
+    if self.scan then return end
+    local ctx,why=A.ProfessionContext()
+    if not ctx then self:CancelScan();self:Message("Waiting for profession data ("..tostring(why)..")");self.delay=.5;return end
+    if ctx.id~=self.pid then
+        self.pid=ctx.id;self.selected=nil;self.offset=0;self.qty=1;self.live={}
+        self.filter="Learned";self.filterButton:SetText(self.filter)
     end
-    self.context=ctx;self.row=nil
-    -- Keep a scan-local cache, never infer unlearned from filtered absence.
-    self.live={}
-    self.scan={ids=ids,i=1,pid=ctx.id,source=source}
-    self:Message("Reading "..#ids.." recipes ("..source..")...")
+    local ids,source=A.RecipeIDs()
+    local filtered,seen={},{}
+    local native=A.Call(C_TradeSkillUI,"GetFilteredRecipeIDs")
+    if type(native)=="table" then for _,id in ipairs(native) do if type(id)=="number" and id>0 then filtered[id]=true end end end
+    if not ids then ids={};source="catalog_probe" end
+    for _,id in ipairs(ids) do seen[id]=true end
+    for id in pairs(filtered) do if not seen[id] then ids[#ids+1]=id;seen[id]=true end end
+    -- Probe catalog entries as well when the client enumeration is filtered or empty.
+    if source~="all_api" or #ids==0 then
+        for _,r in ipairs(ns.Catalog.List(ctx.id)) do if not seen[r.id] then ids[#ids+1]=r.id;seen[r.id]=true end end
+    end
+    if #ids==0 then self:CancelScan();self:Message("No live recipe IDs available; open Default UI or /cf refresh.");return end
+    self.context=ctx
+    self.scan={ids=ids,i=1,pid=ctx.id,childID=ctx.childID,source=source,filtered=filtered,live={},read=0,rejected=0,learned=0}
+    self:Message("Reading "..#ids.." recipes...")
     self:RefreshList()
 end
 function U:ScanTick()
     local scan=self.scan
     if not scan then return end
     local ctx=A.ProfessionContext()
-    if not self.session or not ctx or ctx.id~=scan.pid then self:CancelScan();self:RefreshList();return end
+    if not self.session or not ctx or ctx.id~=scan.pid or ctx.childID~=scan.childID then
+        self:CancelScan();self:RefreshList();if self.session then self.delay=.5 end;return
+    end
     for i=scan.i,math.min(scan.i+24,#scan.ids) do
         local r=A.Recipe(scan.ids[i])
         if r then
-            if not r.professionID and A.Call(C_TradeSkillUI,"IsRecipeInSkillLine",r.id,scan.pid)==true then r.professionID=scan.pid end
-            if r.professionID==scan.pid then self.live[r.id]=r end
+            scan.read=scan.read+1
+            if A.BindRecipe(r,ctx,scan.filtered) then
+                scan.live[r.id]=r
+                if r.learned==true then scan.learned=scan.learned+1 end
+            else scan.rejected=scan.rejected+1 end
         end
     end
     scan.i=scan.i+25
     if scan.i>#scan.ids then
-        self.scan=nil
+        self.scan=nil;self.context=ctx;self.live=scan.live
         self.liveRevision=(self.liveRevision or 0)+1
+        self.scanReport="Scan "..scan.source..": "..#scan.ids.." IDs, "..scan.read.." read, "..scan.rejected.." other/unverified, "..scan.learned.." learned"
         if ns.Inventory then ns.Inventory.ObserveRecipes(ctx,self.live,scan.source) end
-        self:Message("Live recipe view • "..(scan.source=="filtered_api" and "native filters may limit results" or scan.source=="catalog_probe" and "catalog probe; live coverage may be incomplete" or "API enumeration"))
+        if scan.learned==0 then
+            self:Message("No learned recipes detected. /cf refresh to retry; /cf api for scan details.")
+            if (self.emptyRetries or 0)<2 then self.emptyRetries=(self.emptyRetries or 0)+1;self.delay=.75 end
+        else self.emptyRetries=0;self:Message(self.scanReport) end
         self:RefreshList()
     end
+end
+function U:RefreshProfession()
+    self.emptyRetries=0;self:CancelScan();self.delay=nil
+    self:BeginScan();self:RefreshList()
 end
 function U:RefreshList()
     if not self.frame then return end
@@ -126,6 +150,7 @@ function U:RefreshList()
     local ctx=self.context and self.context.id==self.pid and self.context
     local rank=ctx and ctx.skill or skill and skill.rank
     local max=ctx and ctx.maxSkill or skill and skill.maxRank
+    if not rank or rank<=0 or not max or max<=0 then rank=nil;max=nil end
     self.rank=rank
     self.heading:SetText(p or (ctx and ctx.name) or ("Profession "..tostring(self.pid)))
     self.skillText:SetText(rank and max and (rank.." / "..max) or "Skill unknown")
@@ -155,7 +180,7 @@ function U:RefreshList()
 end
 function U:Details(row)
     self.row=row
-    self.title:SetText(row and row.name or "No matching recipes")
+    self.title:SetText(row and row.name or self.scan and "Loading learned recipes..." or self.filter=="Learned" and "No learned recipes detected" or "No matching recipes")
     self.favorite:SetText(row and settings().favorites[M.Key(self.pid,row.id)] and "Unfavorite" or "Favorite")
     self.favorite:SetEnabled(row~=nil)
     if self.queueAdd then self.queueAdd:SetEnabled(row~=nil and row.live~=nil and row.live.learned==true and row.live.schematicComplete==true) end
@@ -392,7 +417,7 @@ function U:Start()
         if not self.frame:IsShown() then return end
         if InCombatLockdown and InCombatLockdown() then self.combatHidden=true;self.frame:Hide();return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.mapHidden=true;self.frame:Hide();return end
-        if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
+        if self.delay and not self.scan then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
         if ns.Pricing and self.priceRevision~=ns.Pricing.revision then
             self.priceRevision=ns.Pricing.revision
             if self.marketPanel and self.marketPanel:IsShown() then self:RefreshMarket() elseif not self.scan then self.detailDirty=true end
@@ -427,7 +452,8 @@ function U:Start()
         end
         if event=="PLAYER_LOGOUT" then self:RestoreNative();return end
         if event=="TRADE_SKILL_SHOW" then
-            self.session=true;self.suppress=false
+            self.session=true;self.suppress=false;self.emptyRetries=0
+            self:CancelScan();self.filter="Learned";self.filterButton:SetText(self.filter);self.search:SetText("")
             if self.HideDiscovery then self:HideDiscovery() end
             if self.HideProfit then self:HideProfit() end
             if self.HideQueue then self:HideQueue() end
@@ -435,13 +461,16 @@ function U:Start()
             if self.HideMarket then self:HideMarket() end
             if self.HideMaterials then self:HideMaterials() end
             if settings().autoOpen~=false then self:Show() end
-            self.delay=.25
+            if not self.scan then self.delay=.25 end
         elseif event=="TRADE_SKILL_CLOSE" then
             self.session=false;self.delay=nil;self:RestoreNative();self:CancelScan();self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil;self.mapHidden=false;self.combatHidden=false
         elseif event=="TRADE_SKILL_DATA_SOURCE_CHANGING" then
             self:CancelScan();if self.frame:IsShown() then self:RefreshList() end
         elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" or event=="NEW_RECIPE_LEARNED" or event=="SKILL_LINES_CHANGED" or event=="BAG_UPDATE_DELAYED" then
-            if self.session and self.frame:IsShown() then self.delay=.25;self.craft:SetEnabled(false);self.craftAll:SetEnabled(false) end
+            if self.session and self.frame:IsShown() then
+                if not self.scan and not self.delay then self.delay=.25 end
+                self.craft:SetEnabled(false);self.craftAll:SetEnabled(false)
+            end
         elseif event=="ITEM_DATA_LOAD_RESULT" and self.frame:IsShown() and not self.scan then self.detailDirty=true end
     end)
 end

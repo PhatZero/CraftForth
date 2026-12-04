@@ -49,6 +49,7 @@ function U:HideMaterials()
     if self.recipeListPanel then self.recipeListPanel:Show();self.recipeDetailPanel:Show() end
 end
 function U:ShowMaterials()
+    if self.HideProfit then self:HideProfit() end
     if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end
     if not self.frame or not self.frame:IsShown() then return end

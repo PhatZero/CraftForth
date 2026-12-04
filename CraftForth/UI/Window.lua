@@ -57,6 +57,7 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end
     if self.HideMarket then self:HideMarket() end
     if self.HideMaterials then self:HideMaterials() end
@@ -157,6 +158,7 @@ function U:Details(row)
     self.title:SetText(row and row.name or "No matching recipes")
     self.favorite:SetText(row and settings().favorites[M.Key(self.pid,row.id)] and "Unfavorite" or "Favorite")
     self.favorite:SetEnabled(row~=nil)
+    if self.queueAdd then self.queueAdd:SetEnabled(row~=nil and row.live~=nil and row.live.learned==true and row.live.schematicComplete==true) end
     self.max=0
     local bag=A.Bags()
     local counts=bag and bag.counts
@@ -246,10 +248,10 @@ function U:Build()
     local s=settings()
     local f=CreateFrame("Frame","CraftForthWindow",UIParent,"BackdropTemplate")
     self.frame=f
-    f:SetSize(finite(s.width,960,720,1500),finite(s.height,620,460,1000))
+    f:SetSize(finite(s.width,960,800,1500),finite(s.height,620,500,1000))
     f:SetPoint("CENTER",UIParent,"CENTER",finite(s.x,0,-2000,2000),finite(s.y,0,-2000,2000))
     f:SetScale(finite(s.scale,1,.75,1.5));f:SetClampedToScreen(true);f:SetMovable(true);f:SetResizable(true)
-    if f.SetResizeBounds then f:SetResizeBounds(720,460,1500,1000) elseif f.SetMinResize then f:SetMinResize(720,460) end
+    if f.SetResizeBounds then f:SetResizeBounds(800,500,1500,1000) elseif f.SetMinResize then f:SetMinResize(800,500) end
     f:SetFrameStrata("DIALOG");f:EnableMouse(true);bg(f,.075,.09,.11,1)
     if f.SetBackdrop then f:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12});f:SetBackdropBorderColor(unpack(gold)) end
     f:Hide()
@@ -276,6 +278,7 @@ function U:Build()
     self.materialButton:SetPoint("TOPLEFT",8,-270)
     self.marketButton=button(left,"Market",144,25,function() self:ShowMarket() end);self.marketButton:SetPoint("TOPLEFT",8,-297)
     self.levelButton=button(left,"Leveling",144,25,function() self:ShowLeveling() end);self.levelButton:SetPoint("TOPLEFT",8,-324)
+    self.queueButton=button(left,"Queue / Shopping",144,25,function() self:ShowQueue("Queue") end);self.queueButton:SetPoint("TOPLEFT",8,-351)
     self.recipeListPanel=list;self.recipeDetailPanel=right
 
     self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
@@ -305,6 +308,9 @@ function U:Build()
         if not self.row then return end
         local k=M.Key(self.pid,self.row.id);s.favorites[k]=not s.favorites[k] or nil;self:RefreshList()
     end);self.favorite:SetPoint("TOPLEFT",self.output,"BOTTOMLEFT",0,-5)
+    self.queueQty=CreateFrame("EditBox",nil,right,"InputBoxTemplate");self.queueQty:SetSize(45,22);self.queueQty:SetAutoFocus(false);self.queueQty:SetNumeric(true);self.queueQty:SetMaxLetters(5);self.queueQty:SetText("1");self.queueQty:SetPoint("LEFT",self.favorite,"RIGHT",8,0)
+    self.queueQty:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
+    self.queueAdd=button(right,"Queue",65,22,function() self:QueueAddSelected() end);self.queueAdd:SetPoint("LEFT",self.queueQty,"RIGHT",5,0)
     local infoScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");infoScroll:SetPoint("TOPLEFT",8,-76);infoScroll:SetPoint("TOPRIGHT",-28,-76);infoScroll:SetHeight(125)
     local infoChild=CreateFrame("Frame",nil,infoScroll);infoChild:SetSize(200,200);infoScroll:SetScrollChild(infoChild);self.infoChild=infoChild
     self.detail=label(infoChild,"GameFontHighlightSmall");self.detail:SetPoint("TOPLEFT");self.detail:SetPoint("TOPRIGHT");self.detail:SetJustifyV("TOP");self.detail:SetWordWrap(true)
@@ -387,6 +393,7 @@ function U:Start()
         end
         if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
         if self.LevelingTick then self:LevelingTick(elapsed) end
+        if self.queuePanel and self.queuePanel:IsShown() and (self.queueRevision~=ns.Queue.revision or self.queuePriceRevision~=ns.Pricing.revision) then self:RefreshQueue() end
     end)
     local function mapHook()
         if self.mapHooked or not WorldMapFrame or not WorldMapFrame.HookScript then return end

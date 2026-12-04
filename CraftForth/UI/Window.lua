@@ -436,7 +436,7 @@ end
 function U:Show()
     self:Build()
     if (InCombatLockdown and InCombatLockdown()) or (WorldMapFrame and WorldMapFrame:IsShown()) then return end
-    self.suppress=false;self:RefreshProfessionNav();self.frame:Show()
+    self.suppress=false;self.bookBypass=nil;self:RefreshProfessionNav();self.frame:Show()
     if self.session then self:BeginScan();if settings().autoOpen~=false then self:ClaimNative() end end
 end
 function U:Toggle()
@@ -451,7 +451,7 @@ function U:Start()
     local timer=CreateFrame("Frame")
     timer:SetScript("OnUpdate",function(_,elapsed)
         self.nativeCheck=(self.nativeCheck or 0)-elapsed
-        if self.nativeCheck<=0 then self.nativeCheck=.15;if self.NativeTick and settings().autoOpen~=false then self:NativeTick() elseif self.nativeRestorePending then self:RestoreNative() end end
+        if self.nativeCheck<=0 then self.nativeCheck=.25;if self.NativeTick then self:NativeTick() end end
         if not self.frame:IsShown() then return end
         if InCombatLockdown and InCombatLockdown() then self.combatHidden=true;self.frame:Hide();return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.mapHidden=true;self.frame:Hide();return end
@@ -499,10 +499,10 @@ function U:Start()
             if self.HideLeveling then self:HideLeveling() end
             if self.HideMarket then self:HideMarket() end
             if self.HideMaterials then self:HideMaterials() end
-            if settings().autoOpen~=false then self:Show() end
-            if not self.scan then self.delay=.25 end
+            if settings().autoOpen~=false then self:Show() else self:RestoreNative() end
+            if not self.scan and self.frame:IsShown() then self.delay=.25 end
         elseif event=="TRADE_SKILL_CLOSE" then
-            self.session=false;self.delay=nil;self:RestoreNative();self:CancelScan();self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil;self.mapHidden=false;self.combatHidden=false
+            self.session=false;self.bookBypass=nil;self.delay=nil;self:RestoreNative();self:CancelScan();self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil;self.mapHidden=false;self.combatHidden=false
         elseif event=="TRADE_SKILL_DATA_SOURCE_CHANGING" then
             self:CancelScan();if self.frame:IsShown() then self:RefreshList() end
         elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" or event=="NEW_RECIPE_LEARNED" or event=="SKILL_LINES_CHANGED" or event=="BAG_UPDATE_DELAYED" then

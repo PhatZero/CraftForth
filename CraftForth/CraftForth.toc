@@ -19,11 +19,13 @@ Data/Generated/P333.lua
 Data/Generated/Items.lua
 Data/Generated/Meta.lua
 Data/Catalog.lua
+Data/ProfessionReference.lua
 Engines/Inventory.lua
 Engines/Pricing.lua
 Engines/Economy.lua
 Engines/Leveling.lua
 Engines/Queue.lua
+Engines/Discovery.lua
 UI/CraftingModel.lua
 UI/Window.lua
 UI/Minimap.lua
@@ -32,4 +34,5 @@ UI/Market.lua
 UI/Leveling.lua
 UI/Queue.lua
 UI/Profit.lua
+UI/Discovery.lua
 Core/Bootstrap.lua

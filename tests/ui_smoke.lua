@@ -18,6 +18,13 @@ function Methods:GetHeight() return self.height end
 function Methods:GetStringHeight() return 100 end
 function Methods:SetScale(s) self.scale=s end
 function Methods:GetEffectiveScale() return self.scale end
+function Methods:GetScale() return self.scale end
+function Methods:GetAlpha() return self.alpha or 1 end
+function Methods:SetAlpha(v) self.alpha=v end
+function Methods:IsMouseEnabled() return self.mouse~=false end
+function Methods:EnableMouse(v) self.mouse=v end
+function Methods:GetFrameStrata() return self.strata or "HIGH" end
+function Methods:SetFrameStrata(v) self.strata=v end
 function Methods:GetFrameLevel() return 1 end
 function Methods:GetCenter() return 500,400 end
 function Methods:IsShown() return self.shown end
@@ -28,7 +35,7 @@ function Methods:SetText(v) assert(type(v)=="string" or type(v)=="number","bad t
 function Methods:GetText() return self.text end
 function Methods:SetEnabled(v) self.enabled=not not v end
 function Methods:SetTexture() return true end
-for _,name in ipairs({"RegisterEvent","UnregisterEvent","SetPoint","ClearAllPoints","SetAllPoints","SetJustifyH","SetJustifyV","SetWordWrap","SetTextColor","SetColorTexture","SetBackdrop","SetBackdropBorderColor","SetClampedToScreen","SetMovable","SetResizable","SetResizeBounds","SetMinResize","SetFrameStrata","EnableMouse","EnableMouseWheel","RegisterForDrag","RegisterForClicks","SetFrameLevel","SetTexCoord","SetAutoFocus","SetMaxLetters","SetNumeric","ClearFocus","SetMinMaxValues","SetValue","SetStatusBarTexture","SetStatusBarColor","SetScrollChild","StartMoving","StartSizing","StopMovingOrSizing"}) do Methods[name]=function() end end
+for _,name in ipairs({"RegisterEvent","UnregisterEvent","SetPoint","ClearAllPoints","SetAllPoints","SetJustifyH","SetJustifyV","SetWordWrap","SetTextColor","SetColorTexture","SetBackdrop","SetBackdropBorderColor","SetClampedToScreen","SetMovable","SetResizable","SetResizeBounds","SetMinResize","EnableMouseWheel","RegisterForDrag","RegisterForClicks","SetFrameLevel","SetTexCoord","SetAutoFocus","SetMaxLetters","SetNumeric","ClearFocus","SetMinMaxValues","SetValue","SetStatusBarTexture","SetStatusBarColor","SetScrollChild","StartMoving","StartSizing","StopMovingOrSizing"}) do Methods[name]=function() end end
 UIParent=new();Minimap=new(UIParent);WorldMapFrame=new(UIParent);WorldMapFrame:Hide()
 SlashCmdList={};UISpecialFrames={};CraftForthDB=nil
 GetBuildInfo=function() return "1.60.1","70888","",16001 end
@@ -65,6 +72,26 @@ U:HideDiscovery();assert(U.recipeListPanel:IsShown())
 WorldMapFrame:Show();assert(not U.frame:IsShown());WorldMapFrame:Hide();assert(U.frame:IsShown())
 combat=true;ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_REGEN_DISABLED");assert(not U.frame:IsShown())
 combat=false;ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_REGEN_ENABLED");assert(U.frame:IsShown())
+-- Simulated native profession panel retains its session while concealed.
+ProfessionsFrame=new(UIParent);ProfessionsFrame:SetSize(700,600);ProfessionsFrame:SetScale(.85);ProfessionsFrame:SetAlpha(.9)
+local originalContext=ns.API.ProfessionContext
+ns.API.ProfessionContext=function() return {id=171,skill=50,maxSkill=75,linked=false,guild=false,npc=false} end
+ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW")
+assert(U.session and U.frame:IsShown() and ProfessionsFrame:IsShown())
+assert(ProfessionsFrame:GetAlpha()==0 and ProfessionsFrame:GetScale()==.001 and not ProfessionsFrame:IsMouseEnabled())
+ProfessionsFrame:SetScale(1);U:NativeTick();assert(ProfessionsFrame:GetScale()==.001)
+command("native");assert(not U.frame:IsShown() and ProfessionsFrame:IsShown() and U.session)
+assert(ProfessionsFrame:GetScale()==.85 and ProfessionsFrame:GetAlpha()==.9 and ProfessionsFrame:IsMouseEnabled())
+command("");assert(U.frame:IsShown() and ProfessionsFrame:GetAlpha()==0)
+WorldMapFrame:Show();assert(not U.frame:IsShown() and U.session and ProfessionsFrame:GetAlpha()==0)
+WorldMapFrame:Hide();assert(U.frame:IsShown() and ProfessionsFrame:GetAlpha()==0)
+HideUIPanel=function(f) f:Hide();ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_CLOSE") end
+U:Close();assert(not U.frame:IsShown() and not ProfessionsFrame:IsShown() and not U.session and ProfessionsFrame:GetScale()==.85)
+ProfessionsFrame:Show();ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW");assert(U.frame:IsShown() and ProfessionsFrame:GetAlpha()==0)
+U.frame:Hide();assert(not U.session and not ProfessionsFrame:IsShown() and ProfessionsFrame:GetAlpha()==.9)
+ProfessionsFrame:Show();ns.API.ProfessionContext=function() return {id=171,skill=50,maxSkill=75,linked=true} end
+ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW");U:NativeTick();assert(not U.frame:IsShown() and ProfessionsFrame:GetAlpha()==.9)
+ns.API.ProfessionContext=originalContext
 local before=#ns.errors
 table.insert(ns.API.listeners,function() error("synthetic diagnostic") end)
 ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_LOGIN");assert(#ns.errors==before+1)

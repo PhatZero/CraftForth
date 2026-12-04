@@ -100,6 +100,10 @@ function A.SkillLines()
     return rows
 end
 
+local function positivePair(a,b)
+    local rank,max=positive(a),positive(b)
+    if rank and max and rank<=max then return rank,max end
+end
 function A.ProfessionContext()
     if call(C_TradeSkillUI,"IsDataSourceChanging") == true then return nil,"loading" end
     local base, err = call(C_TradeSkillUI,"GetBaseProfessionInfo")
@@ -111,9 +115,16 @@ function A.ProfessionContext()
     local guild = call(C_TradeSkillUI,"IsTradeSkillGuild")
     local npc = call(C_TradeSkillUI,"IsNPCCrafting")
     local guildMember = call(C_TradeSkillUI,"IsTradeSkillGuildMember")
-    return {id=id,childID=positive(field(child,"professionID")),name=str(field(base,"professionName")),
-        skill=integer(field(child,"skillLevel")) or integer(field(base,"skillLevel")),
-        maxSkill=integer(field(child,"maxSkillLevel")) or integer(field(base,"maxSkillLevel")),
+    local childID=positive(field(child,"professionID"))
+    local rank,max=positivePair(field(child,"skillLevel"),field(child,"maxSkillLevel"))
+    if not rank then rank,max=positivePair(field(base,"skillLevel"),field(base,"maxSkillLevel")) end
+    if not rank then
+        local info=call(C_TradeSkillUI,"GetProfessionInfoBySkillLineID",id)
+        rank,max=positivePair(field(info,"skillLevel"),field(info,"maxSkillLevel"))
+    end
+    if not rank then local skill=A.Skill(id);if skill then rank,max=positivePair(skill.rank,skill.maxRank) end end
+    return {id=id,childID=childID,name=str(field(base,"professionName")),
+        skill=rank,maxSkill=max,
         linked=bool(linked),guild=bool(guild),npc=bool(npc),guildMember=bool(guildMember)}
 end
 
@@ -141,7 +152,7 @@ function A.Recipe(id)
     if type(info) ~= "table" then return nil,err or "not_loaded" end
     local schematic = call(C_TradeSkillUI,"GetRecipeSchematic",id,false)
     local owner = call(C_TradeSkillUI,"GetProfessionInfoByRecipeID",id)
-    local out = {id=id,professionID=positive(field(owner,"professionID")),name=str(field(info,"name")),icon=positive(field(info,"icon")),
+    local out = {id=id,professionID=positive(field(owner,"parentProfessionID")) or positive(field(owner,"professionID")),recipeSkillLineID=positive(field(owner,"professionID")),name=str(field(info,"name")),icon=positive(field(info,"icon")),
         learned=bool(field(info,"learned")),disabled=bool(field(info,"disabled")),canCraft=bool(field(info,"craftable")),canCreateMultiple=bool(field(info,"canCreateMultiple")),disabledReason=str(field(info,"disabledReason")),special=field(info,"isEnchantingRecipe")==true or field(info,"isSalvageRecipe")==true or field(info,"isGatheringRecipe")==true or field(info,"isRecraft")==true or field(info,"isDummyRecipe")==true or field(info,"supportsQualities")==true,difficulty=integer(field(info,"relativeDifficulty")),
         craftable=integer(call(C_TradeSkillUI,"GetCraftableCount",id)),slots={},schematicComplete=false}
     local remaining=call(C_TradeSkillUI,"GetRecipeCooldown",id)
@@ -177,6 +188,20 @@ function A.Recipe(id)
     return out,complete and "observed" or "incomplete"
 end
 
+-- Membership evidence must come from the current profession or its child skill line.
+function A.BindRecipe(r,ctx,filtered)
+    if not r or not ctx then return false end
+    if r.professionID==ctx.id or (ctx.childID and r.professionID==ctx.childID) then r.professionID=ctx.id;return true end
+    if r.professionID then return false end
+    if call(C_TradeSkillUI,"IsRecipeInSkillLine",r.id,ctx.id)==true or (ctx.childID and call(C_TradeSkillUI,"IsRecipeInSkillLine",r.id,ctx.childID)==true) or (filtered and filtered[r.id]) then r.professionID=ctx.id;return true end
+    return false
+end
+function A.CurrentRecipe(id,ctx)
+    local r=A.Recipe(id)
+    if A.BindRecipe(r,ctx) then return r end
+    local ids=call(C_TradeSkillUI,"GetFilteredRecipeIDs")
+    if type(ids)=="table" then for _,rid in ipairs(ids) do if rid==id and A.BindRecipe(r,ctx,{[id]=true}) then return r end end end
+end
 function A.Container(bag)
     if type(bag) ~= "number" or bag % 1 ~= 0 then return nil,"invalid_bag" end
     local slots,err = call(C_Container,"GetContainerNumSlots",bag)
@@ -263,8 +288,7 @@ function A.RequestCraft(id,quantity,pid,enabled,reservation)
     if not A.Build().supported then return nil,"Unsupported client" end
     local ctx=A.ProfessionContext()
     if not ctx or ctx.id~=pid or ctx.linked==true or ctx.guild==true or ctx.npc==true or ctx.guildMember==true then return nil,"Open your own profession" end
-    local recipe=A.Recipe(id)
-    if recipe and not recipe.professionID and call(C_TradeSkillUI,"IsRecipeInSkillLine",id,pid)==true then recipe.professionID=pid end
+    local recipe=A.CurrentRecipe(id,ctx)
     if not recipe or recipe.professionID~=pid or recipe.learned~=true or not ns.CraftingModel then return nil,"Recipe not verified as learned" end
     if call(C_TradeSkillUI,"IsRecipeProfessionLearned",id)~=true then return nil,"Own profession not verified; use Default UI" end
     if recipe.recipeType~=1 then return nil,"Use Default UI for special recipes" end
@@ -319,6 +343,7 @@ function A.Diagnostics()
     if context then
         ns.Print("Open profession: "..tostring(context.name or context.id).." ("..tostring(context.skill).."/"..tostring(context.maxSkill)..")")
         local ids,source=A.RecipeIDs()
+        if ns.UI and ns.UI.scanReport then ns.Print(ns.UI.scanReport) end
         ns.Print("Recipe enumeration: "..(ids and tostring(#ids).." ("..source..")" or tostring(source)))
         if ids and ids[1] then
             local recipe,status=A.Recipe(ids[1])

@@ -54,3 +54,31 @@ D.Camp={
 }
 D.Specializations={[164]={{9788,"Armorsmith"},{9787,"Weaponsmith"},{17039,"Master Swordsmith"},{17040,"Master Hammersmith"},{17041,"Master Axesmith"}},[165]={{10656,"Dragonscale"},{10658,"Elemental"},{10660,"Tribal"}},[202]={{20219,"Gnomish"},{20222,"Goblin"}}}
 D.Perks={["Working Overtime"]="Skill-up chance",["Bountiful Harvest"]="Scarce gathering yields",["Performance Bonus"]="Supply crate Favor",["Luremaster"]="Additional fishing catch",["Master Chef"]="Additional cooking output",["Dedicated Study"]="Tradeskill progress",["Permanence"]="Camp benefit duration",["Field Guide"]="Camp placement cooldown"}
+
+-- Camp acquisition hints from https://www.wowhead.com/forever/guide/camping-overview-unlock-rewards .
+-- Reference only; availability and loot eligibility are not live verified.
+D.CampSources={
+["Fermenter"]="Rath'mael — Ruins of Lordaeron",["Alchemy Laboratory"]="Ras Frostwhisper — Scholomance",
+["Anvil"]="Gilnid — Deadmines",["Master Forge"]="Golem Lord Argelmach — Blackrock Depths",
+["Arcane Salvager"]="Charlga Razorflank — Razorfen Kraul",["Arcane Forge"]="Nanaya — Shapers Terrace",
+["Repair Bot"]="Sneed — Deadmines",["Anarchist's Workbench"]="Ezra Grimm — Stratholme",
+["Greenhouse"]="Shadetooth — Excavation Site (Wetlands)",["Seed Hybridizer"]="Tendris Warpwood — Dire Maul",
+["Tanning Rack"]="Razorclaw the Butcher — Shadowfang Keep",["Sewing Machine"]="Vectus — Scholomance",
+["Rock Garden"]="Relic Guardian — Excavation Site (Wetlands)",["Molten Foundry"]="Ambassador Flamelash — Blackrock Depths",
+["Field Guide"]="Lady Anacondra — Wailing Caverns",["Trapper's Workbench"]="The Beast — Blackrock Spire",
+["Spinning Wheel"]="Unstable Sentinel — City of Dalaran",["Loom"]="Baroness Anastari — Stratholme",
+["Journeyman Campfire"]="Lord Serpentis — Wailing Caverns",["Expert Campfire"]="Slavecrusher Grox — Krol'dok Stronghold",
+["Cookie's Feast"]="Cookie — Deadmines",["Iron Oven"]="Quartermaster Zigris — Blackrock Spire",
+["Toxin Study"]="Commander Springvale — Shadowfang Keep",["Plague Doctor's Laboratory"]="Doctor Theolen Krastinov — Scholomance",
+["Fishing Rack"]="Gelihast — Blackfathom Deeps",["Fishing Hut"]="Jammal'an the Prophet — Temple of Atal'Hakkar"
+}
+-- Held item identities from Wowhead Forever item pages. Not recipe spell IDs.
+D.CampItems={["Incense Candle"]=279962,["Greenhouse"]=279964,["Seed Hybridizer"]=279947,["Rock Garden"]=279948,["Camp Chair"]=279979,["Field Guide"]=279969,["Trapper's Workbench"]=279938,["Fish Bowl"]=279967,["Fishing Rack"]=279965,["Fishing Hut"]=279966,["Basic Campfire"]=279981}
+-- Reference-only inputs from documented fixture recipes; never used to send a craft.
+D.CampMaterials={
+["Incense Candle"]={[2447]=1,[765]=1},["Greenhouse"]={[4470]=2,[8836]=1,[8831]=1},
+["Seed Hybridizer"]={[13465]=4,[8925]=1,[14047]=2},["Rock Garden"]={[2838]=2,[2772]=1,[2842]=1},
+["Camp Chair"]={[2318]=3,[4470]=2},["Field Guide"]={[2319]=3,[5784]=2,[2321]=1},
+["Trapper's Workbench"]={[4470]=2,[4234]=4,[3575]=1},["Fish Bowl"]={[6291]=1,[3371]=1},
+["Fishing Rack"]={[4470]=2,[8925]=1,[8365]=2}
+}

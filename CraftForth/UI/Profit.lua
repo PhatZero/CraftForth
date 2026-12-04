@@ -203,8 +203,7 @@ function U:ProfitQueue()
     if fp~=self.profitFingerprint then self:ProfitGenerate();self:Message("Market or inventory changed. Review refreshed estimates.");return end
     local entries={}
     for _,step in ipairs(row.plan.steps) do
-        local r=A.Recipe(step.id)
-        if r and not r.professionID and A.Call(C_TradeSkillUI,"IsRecipeInSkillLine",step.id,step.pid)==true then r.professionID=step.pid end
+        local r=A.CurrentRecipe(step.id,ctx)
         local normalized=r and E.Recipe(r,false)
         if not normalized or r.professionID~=ctx.id or A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",step.id)~=true or normalized.output~=step.output or normalized.amount~=step.amount then self:Message("Recipe changed; refresh estimates.");return end
         for id,n in pairs(step.req or {}) do if normalized.req[id]~=n then self:Message("Reagents changed; refresh estimates.");return end end

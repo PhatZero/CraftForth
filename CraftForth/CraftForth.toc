@@ -2,7 +2,7 @@
 ## Title: CraftForth
 ## Notes: Profession management for WoW: Forever
 ## Author: PhatZero
-## Version: 1.0a4
+## Version: 1.0a5
 ## IconTexture: Interface\AddOns\CraftForth\Media\Icon
 ## SavedVariables: CraftForthDB
 ## OptionalDeps: Auctionator

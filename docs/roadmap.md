@@ -12,8 +12,8 @@
 - [ ] 10. Dynamic full-route beam optimizer and Leveling interface implemented; CI passed ([run 48](https://github.com/PhatZero/CraftForth/actions/runs/47241679774)); live QA pending
 - [ ] 11. Persistent queue, ordered material reservations and shopping interface implemented; CI passed ([run 67](https://github.com/PhatZero/CraftForth/actions/runs/47244400745)); live QA pending
 - [ ] 12. Profitability rankings, recursive make-vs-buy, sale/deposit scenarios and atomic queue integration implemented; CI passed ([run 101](https://github.com/PhatZero/CraftForth/actions/runs/47250458266)); live QA pending
-- [ ] 13. Collection, gathering reference and material integration, camping, cooldown and read-only perks implemented; source enrichment and live QA pending
-- [ ] 14. Regression tests, performance checks, local QA build
+- [ ] 13. Collection, gathering reference and material integration, camping, cooldown and read-only perks implemented; baseline CI passed ([run 125](https://github.com/PhatZero/CraftForth/actions/runs/47255456335)); enriched references CI passed ([run 129](https://github.com/PhatZero/CraftForth/actions/runs/47255656812)); live QA pending
+- [ ] 14. 1.0a1 local alpha, integrated UI smoke test, branding texture and QA checklist; live performance/compatibility pending
 - [ ] 15. User QA approval and explicit public release
 
 Leveling strategies: Cheapest, Fastest, Guaranteed (where verified), Inventory, Profitable, Balanced. Consider market depth, vendor prices, owned stock, recipe learning costs, skill-up reliability, cooldowns, intermediate outputs, estimated resale and fees. Price provenance and freshness are mandatory.

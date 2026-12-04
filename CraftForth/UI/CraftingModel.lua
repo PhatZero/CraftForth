@@ -1,7 +1,7 @@
 local _, ns = ...
 local M = {}
 ns.CraftingModel = M
-M.Professions={{129,"First Aid"},{164,"Blacksmithing"},{165,"Leatherworking"},{171,"Alchemy"},{185,"Cooking"},{186,"Mining / Smelting"},{197,"Tailoring"},{202,"Engineering"},{333,"Enchanting"}}
+M.Professions={{129,"First Aid"},{164,"Blacksmithing"},{165,"Leatherworking"},{171,"Alchemy"},{185,"Cooking"},{186,"Mining / Smelting"},{197,"Tailoring"},{202,"Engineering"},{333,"Enchanting"},{182,"Herbalism"},{393,"Skinning"},{356,"Fishing"}}
 function M.Key(pid,id) return tostring(pid)..":"..tostring(id) end
 function M.Color(row,skill)
     local d=row.live and row.live.difficulty

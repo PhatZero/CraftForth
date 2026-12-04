@@ -180,7 +180,8 @@ function U:Details(row)
         lines[#lines+1]="AH output value: "..coin(value)
         if cost or value then lines[#lines+1]="Auctionator estimates; price age unknown" end
         if live and live.disabledReason then lines[#lines+1]=live.disabledReason end
-        self.max=M.MaxCraft(live,counts)
+        local available=ns.Inventory and ns.Inventory.LiveCraftCounts(bag,"recipe:"..M.Key(self.pid,row.id)) or counts
+        self.max=M.MaxCraft(live,available)
         if not self.session or self.scan or not self.context or self.context.id~=self.pid or not live or live.learned~=true then self.max=0 end
         self.qty=math.max(1,math.min(self.qty or 1,math.max(1,self.max)))
         self.detail:SetText(table.concat(lines,"\n"))
@@ -224,7 +225,7 @@ function U:Details(row)
         self.reagentChild:SetHeight(1)
     end
     self.quantity:SetText(tostring(self.qty or 1))
-    self.quantityStatus:SetText("Bag-limited crafts: "..self.max)
+    self.quantityStatus:SetText("Available crafts: "..self.max)
     local enabled=self.max>0 and settings().customCraft==true and (not InCombatLockdown or not InCombatLockdown())
     self.craft:SetEnabled(enabled);self.craftAll:SetEnabled(enabled)
     self.minus:SetEnabled(row~=nil and self.qty>1);self.plus:SetEnabled(self.qty<self.max);self.maxButton:SetEnabled(self.max>0)
@@ -369,7 +370,10 @@ function U:Start()
         if not self.frame:IsShown() then return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
         if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
-        if self.materials and self.materials:IsShown() and ns.Inventory and self.materialRevision~=ns.Inventory.revision then self:RefreshMaterials() end
+        if ns.Inventory and self.inventoryRevision~=ns.Inventory.revision then
+            self.inventoryRevision=ns.Inventory.revision
+            if self.materials and self.materials:IsShown() then self:RefreshMaterials() elseif not self.scan then self.detailDirty=true end
+        end
         if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
     end)
     local function mapHook()

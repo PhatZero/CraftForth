@@ -263,14 +263,16 @@ function A.RequestCraft(id,quantity,pid,enabled)
     if call(C_TradeSkillUI,"IsRecipeProfessionLearned",id)~=true then return nil,"Own profession not verified; use Default UI" end
     if recipe.recipeType~=1 then return nil,"Use Default UI for special recipes" end
     local bags=A.Bags()
-    if ns.CraftingModel.MaxCraft(recipe,bags and bags.counts)<quantity then return nil,"Insufficient verified materials or unsupported recipe" end
+    local counts=bags and bags.counts
+    if ns.Inventory then counts=ns.Inventory.LiveCraftCounts(bags,"recipe:"..tostring(pid)..":"..tostring(id)) end
+    if ns.CraftingModel.MaxCraft(recipe,counts)<quantity then return nil,"Insufficient verified materials or unsupported recipe" end
     if not has(C_TradeSkillUI,"CraftRecipe") then return nil,"Use Default UI to craft" end
     local ok=pcall(C_TradeSkillUI.CraftRecipe,id,quantity)
     if not ok then return nil,"Craft request blocked; use Default UI" end
     return true
 end
 
-local events={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BANK_TABS_CHANGED","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
+local events={"ITEM_LOCK_CHANGED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BANK_TABS_CHANGED","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
     "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","TRADE_SKILL_DATA_SOURCE_CHANGING","NEW_RECIPE_LEARNED",
     "BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","AUCTION_HOUSE_SHOW",
     "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT"}

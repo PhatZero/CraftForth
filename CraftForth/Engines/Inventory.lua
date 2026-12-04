@@ -42,7 +42,7 @@ function I.Init(identity)
     if type(I.character.professions)~="table" then I.character.professions={} end
     if type(I.character.reservations)~="table" then I.character.reservations={} end
     I.bagCurrent=false;I.bankCurrent=false;I.sharedCurrent=false;I.bankOpen=false
-    I.delta=nil
+    I.delta=nil;I.sessionBagBaseline=false
     return true
 end
 function I.SaveSnapshot(target,scope,counts,observedAt,extras)
@@ -137,7 +137,14 @@ function I.ObserveRecipes(ctx,recipes,source)
     for key,r in pairs(recipes) do
         if id(key) and r.id==key and r.professionID==ctx.id and type(r.learned)=="boolean"
             and A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",key)==true then
-            p.recipes[key]={learned=r.learned,observedAt=t,name=r.name}
+            local previous=p.recipes[key] or {}
+            if r.schematicComplete==true then
+                previous.schematic=copy({id=r.id,professionID=r.professionID,outputItemID=r.outputItemID,quantityMin=r.quantityMin,quantityMax=r.quantityMax,slots=r.slots,schematicComplete=true,currentSchematicComplete=false,learned=r.learned})
+                previous.schematicObservedAt=t
+            end
+            previous.learned=r.learned;previous.observedAt=t;previous.name=r.name
+            if previous.schematic then previous.schematic.learned=r.learned end
+            p.recipes[key]=previous
             any=true
         end
     end
@@ -158,7 +165,11 @@ function I.Freshness(snapshot,current,t)
     return "cached "..math.floor(age/86400).."d"
 end
 local function count(snapshot,item)
-    if snapshot and validCounts(snapshot.counts) then return snapshot.counts[item] or 0 end
+    if type(snapshot)=="table" and type(snapshot.counts)=="table" then
+        local value=snapshot.counts[item]
+        if value==nil then return 0 end
+        if int(value) then return value end
+    end
 end
 function I.Sources(item)
     if not I.character or not id(item) then return {} end
@@ -178,13 +189,32 @@ function I.Sources(item)
     table.sort(keys)
     for _,k in ipairs(keys) do
         local c=I.db.characters[k];local who=(c.identity.name or "?").." - "..(c.identity.realm or "?")
-        if count(c.bags,item)~=0 then add(who.." bags",c.bags,false,"alt",k) end
-        if count(c.bank,item)~=0 then add(who.." bank",c.bank,false,"alt",k) end
+        if (count(c.bags,item) or 0)>0 then add(who.." bags",c.bags,false,"alt",k) end
+        if (count(c.bank,item) or 0)>0 then add(who.." bank",c.bank,false,"alt",k) end
     end
     return out
 end
 function I.BagCounts()
     if I.bagCurrent and I.character and I.character.bags then return I.character.bags.counts end
+end
+function I.UnlockedCounts()
+    if I.bagCurrent and I.character and I.character.bags and I.character.bags.extras then
+        return I.character.bags.extras.unlocked
+    end
+end
+function I.AvailableCounts(counts,except)
+    if not validCounts(counts) then return nil end
+    local out={}
+    for k,n in pairs(counts) do out[k]=math.max(0,n-I.Reserved(k,except)) end
+    return out
+end
+function I.LiveCraftCounts(bags,except)
+    if not bags or type(bags.items)~="table" then return nil end
+    local counts={}
+    for _,item in ipairs(bags.items) do
+        if item.locked==false and id(item.itemID) and id(item.count) then counts[item.itemID]=(counts[item.itemID] or 0)+item.count end
+    end
+    return I.AvailableCounts(counts,except)
 end
 function I.Reserve(plan,requirements)
     if not I.character or type(plan)~="string" or plan=="" or #plan>100 or not validCounts(requirements) then return nil,"invalid_reservation" end
@@ -216,12 +246,14 @@ end
 function I.Missing(req,except)
     if not validCounts(req) then return nil end
     local bags=I.BagCounts()
+    local unlocked=I.UnlockedCounts()
     local result={}
     for k,n in pairs(req) do
         local held=bags and (bags[k] or 0)
         local reserved=I.Reserved(k,except)
-        local free=held and math.max(0,held-reserved)
-        result[k]={required=n,bags=held,reserved=reserved,available=free,missing=free and math.max(0,n-free)}
+        local usable=unlocked and (unlocked[k] or 0)
+        local free=usable and math.max(0,usable-reserved)
+        result[k]={required=n,bags=held,unlocked=usable,reserved=reserved,available=free,missing=free and math.max(0,n-free)}
     end
     return result
 end
@@ -265,7 +297,7 @@ function I.Start()
         if I.character then I.ScanBags();I.ScanSkills() end
     end
     local function schedule(bank)
-        if bank then I.bankCurrent=false;I.sharedCurrent=false end
+        if bank then I.bankCurrent=false;I.sharedCurrent=false;change() end
         I.pending=true
         if I.timer then return end
         I.timer=true
@@ -279,7 +311,7 @@ function I.Start()
     end
     table.insert(A.listeners,function(event)
         if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then init()
-        elseif event=="BAG_UPDATE_DELAYED" then I.bagCurrent=false;schedule(I.bankOpen)
+        elseif event=="BAG_UPDATE_DELAYED" or event=="ITEM_LOCK_CHANGED" then I.bagCurrent=false;change();schedule(I.bankOpen)
         elseif event=="BANKFRAME_OPENED" then I.bankOpen=true;schedule(true)
         elseif event=="BANKFRAME_CLOSED" then I.bankOpen=false;I.bankCurrent=false;I.sharedCurrent=false;change()
         elseif event=="PLAYERBANKSLOTS_CHANGED" or event=="PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" or event=="BANK_TABS_CHANGED" then if I.bankOpen then schedule(true) end

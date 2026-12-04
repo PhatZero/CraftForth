@@ -93,7 +93,7 @@ function U:RefreshMaterials()
                 local missing=I.Missing(req,"recipe:"..M.Key(self.pid,row.id))
                 for _,id in ipairs(sortedKeys(req)) do
                     local m=missing[id]
-                    add(M.ItemName(id).."  | Need "..m.required.."  | Missing "..tostring(m.missing==nil and "?" or m.missing),id,true)
+                    add(M.ItemName(id).."  | Need "..m.required.."  | Free "..tostring(m.available==nil and "?" or m.available).." | Missing "..tostring(m.missing==nil and "?" or m.missing),id,true)
                     sourceLines(id)
                     local producers=ns.Catalog.Output(id)
                     if #producers>0 then add("    "..#producers.." catalog producer(s); learning status must be verified",id,true) end
@@ -116,9 +116,9 @@ function U:RefreshMaterials()
             add(key,nil,true)
             for _,id in ipairs(sortedKeys(char.reservations[key])) do add("    "..M.ItemName(id).." × "..char.reservations[key][id],id,true) end
         end
-        add("Reservations are planning markers, not item locks.",nil,true)
+        add("Reservations protect CraftForth craft requests; native crafting can still consume items.",nil,true)
     end
-    self.matStatus:SetText("Bag counts are live only after successful scan; bank/alt records may be cached.")
+    self.matStatus:SetText("Free = unlocked bags minus other reservations. Bank/alt stock may be cached.")
     local count=math.max(1,math.floor(self.matBody:GetHeight()/19))
     self.matVisible=count
     self.matOffset=math.min(math.max(0,self.matOffset),math.max(0,#lines-count))

@@ -252,7 +252,10 @@ function L.Solve(input,yieldWork)
     for id,n in pairs(input.stock) do local v=n-get(best.owned,id);if v>0 then used[id]=v end end
     local requirements={}
     local byID={};for _,r in ipairs(recipes) do byID[r.id]=r end
-    for _,s in ipairs(steps) do for id,n in pairs(byID[s.id].req) do inc(requirements,id,n*s.crafts) end end
+    for _,s in ipairs(steps) do
+        local r=byID[s.id];s.req=copy(r.req);s.amount=r.amount
+        for id,n in pairs(r.req) do inc(requirements,id,n*s.crafts) end
+    end
     local reason=stopped
     if reached==goal and target>cap and not input.future then reason="training_required" end
     local training=best.trainingCount>0 or reached>cap

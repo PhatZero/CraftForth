@@ -61,7 +61,7 @@ function U:ShowLeveling()
     if self.HideMarket then self:HideMarket() end;if self.HideMaterials then self:HideMaterials() end
     self:BuildLeveling();self.recipeListPanel:Hide();self.recipeDetailPanel:Hide();self.levelPanel:Show()
     self:LoadLevelingPrefs();self:RenderLeveling()
-    if self.levelActive then self.levelFingerprint=nil end
+    if self.levelActive then self.levelFingerprint=nil;self.levelPlan=nil;self.levelJob=nil;self:RenderLeveling() end
 end
 function U:HideLeveling()
     if self.levelPanel and self.levelPanel:IsShown() then
@@ -76,7 +76,7 @@ function U:LevelingChanged(reset)
     if not target or target<1 or target>300 or not buffer or buffer<0 or buffer>100 then self.levelStatus:SetText("Enter target 1–300 and buffer 0–100.");return end
     p.target=target;p.buffer=buffer;p.mode=self.levelMode;p.future=self.levelFuture;p.orangeOnly=self.levelOrange;p.active=true
     if reset then p.origin=nil end
-    self.levelActive=true;self.levelFingerprint=nil;self.levelPlan=nil;self.levelJob=nil;self:RenderLeveling()
+    self.levelActive=true;self.levelFingerprint=nil;self.levelPlan=nil;self.levelJob=nil;self.levelCheck=0;self:RenderLeveling()
 end
 function U:LevelingStart(ctx,fp)
     local p=prefs(self.pid)
@@ -105,13 +105,22 @@ function U:LevelingStart(ctx,fp)
     self.levelStatus:SetText("Optimizing "..ctx.skill.." to "..p.target.." with "..#recipes.." eligible or conditional recipes...")
     self:RenderLeveling()
 end
-function U:LevelingTick()
+function U:LevelingTick(elapsed)
     if not self.levelPanel or not self.levelPanel:IsShown() then return end
+    self.levelCheck=(self.levelCheck or 0)-(elapsed or 0)
+    if not self.levelJob and self.levelCheck>0 then return end
+    self.levelCheck=.25
     if self.levelPID~=self.pid then self:LoadLevelingPrefs();self:RenderLeveling() end
     if not self.levelActive then return end
-    if self.scan or self.delay then self.levelJob=nil;self.levelPlan=nil;self.levelFingerprint=nil;self.levelStatus:SetText("Refreshing profession data...");self:RenderLeveling();return end
+    if self.scan or self.delay then
+        if self.levelJob or self.levelPlan then self.levelJob=nil;self.levelPlan=nil;self:RenderLeveling() end
+        self.levelFingerprint=nil;self.levelStatus:SetText("Refreshing profession data...");return
+    end
     local ctx=A.ProfessionContext()
-    if not own(ctx) or ctx.id~=self.pid or not self.session then self.levelJob=nil;self.levelPlan=nil;self.levelFingerprint=nil;self.levelStatus:SetText("Open your own learned profession to continue.");self:RenderLeveling();return end
+    if not own(ctx) or ctx.id~=self.pid or not self.session or not self.context or self.context.id~=ctx.id then
+        if self.levelJob or self.levelPlan then self.levelJob=nil;self.levelPlan=nil;self:RenderLeveling() end
+        self.levelFingerprint=nil;self.levelStatus:SetText("Open your own learned profession and wait for recipe data.");return
+    end
     local fp=table.concat({tostring(ctx.id),tostring(ctx.skill),tostring(ctx.maxSkill),tostring(I.revision),tostring(P.revision),tostring(self.liveRevision or 0)},":")
     if fp~=self.levelFingerprint then self:LevelingStart(ctx,fp) end
     if self.levelJob then
@@ -129,7 +138,7 @@ function U:RenderLeveling()
     local plan=self.levelPlan;local lines={}
     local p=prefs(self.pid)
     self.levelTitle:SetText("Dynamic Leveling | "..(self.heading and self.heading:GetText() or tostring(self.pid)))
-    self.levelNext:SetEnabled(plan~=nil and #plan.steps>0 and plan.steps[1].from<plan.cap)
+    self.levelNext:SetEnabled(plan~=nil and #plan.steps>0 and plan.steps[1].from<plan.cap and not plan.steps[1].conditional)
     if not plan then lines[1]="Generate a plan after opening your own profession. Prices use the selected market; only unlocked bag stock is automatically included."
     else
         lines[#lines+1]="Material cash estimate: "..money(plan.cash).."  |  Known subtotal: "..money(plan.knownCash)

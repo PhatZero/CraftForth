@@ -1,3 +1,9 @@
+# 1.0a1 — Local QA alpha
+
+- Integrated all major CraftForth modules for Forever interface 16001.
+- Add original packaged hammer/anvil icon, combat/map safeguards, event diagnostics and cross-module UI smoke test.
+- No public release; see docs/qa-1.0a1.md.
+
 # Changelog
 
 ## 0.1.0-dev

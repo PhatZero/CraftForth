@@ -52,7 +52,7 @@ function U:Persist()
     if x and y and px and py and scale>0 then s.x=x-px/scale;s.y=y-py/scale end;s.width=self.frame:GetWidth();s.height=self.frame:GetHeight()
 end
 function U:Native()
-    self.suppress=true
+    self.suppress=true;self.mapHidden=false;self.combatHidden=false
     self.frame:Hide()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
@@ -80,7 +80,8 @@ end
 function U:CancelScan()
     self.scan=nil
     self.live={}
-    self.context=nil
+    self.context=nil;self.row=nil
+    self.liveRevision=(self.liveRevision or 0)+1
 end
 function U:BeginScan()
     if not self.session then self:CancelScan();return end
@@ -93,11 +94,12 @@ function U:BeginScan()
         for _,r in ipairs(ns.Catalog.List(ctx.id)) do ids[#ids+1]=r.id end
         if #ids==0 then self:CancelScan();self:Message("No recipe enumeration available. Use Default UI.");return end
     end
-    self.context=ctx
+    self.context=ctx;self.row=nil
     -- Keep a scan-local cache, never infer unlearned from filtered absence.
     self.live={}
     self.scan={ids=ids,i=1,pid=ctx.id,source=source}
     self:Message("Reading "..#ids.." recipes ("..source..")...")
+    self:RefreshList()
 end
 function U:ScanTick()
     local scan=self.scan
@@ -183,9 +185,10 @@ function U:Details(row)
         end
         if live and live.quantityMin then lines[#lines+1]="Output per craft: "..live.quantityMin.."–"..tostring(live.quantityMax or live.quantityMin) end
         if live and live.disabledReason then lines[#lines+1]=live.disabledReason end
-        local available=ns.Inventory and ns.Inventory.LiveCraftCounts(bag,"recipe:"..M.Key(self.pid,row.id)) or counts
+        local available=counts
+        if ns.Inventory then available=ns.Inventory.LiveCraftCounts(bag,"recipe:"..M.Key(self.pid,row.id)) end
         self.max=M.MaxCraft(live,available)
-        if not self.session or self.scan or not self.context or self.context.id~=self.pid or not live or live.learned~=true then self.max=0 end
+        if not self.session or self.scan or self.delay or not self.context or self.context.id~=self.pid or not live or live.learned~=true then self.max=0 end
         self.qty=math.max(1,math.min(self.qty or 1,math.max(1,self.max)))
         local cost,value,cash=M.Price(row,available,self.qty)
         lines[#lines+1]="Material replacement cost: "..coin(cost)
@@ -241,7 +244,8 @@ function U:Details(row)
     self.qa:SetText(settings().customCraft and "QA crafting: ON" or "QA crafting: OFF")
 end
 function U:Craft(all)
-    if not self.row or not self.session or self.scan then return end
+    if not self.row or not self.session or self.scan or self.delay then return end
+    if ns.Queue and ns.Queue.pending then self:Message("A queued craft is pending.");return end
     local ok,why=A.RequestCraft(self.row.id,all and self.max or self.qty,self.pid,settings().customCraft==true)
     self:Message(ok and "Craft requested; check game cast and inventory." or tostring(why))
 end
@@ -260,7 +264,8 @@ function U:Build()
     local header=CreateFrame("Frame",nil,f);header:SetPoint("TOPLEFT",8,-5);header:SetPoint("TOPRIGHT",-210,-5);header:SetHeight(32)
     header:EnableMouse(true);header:RegisterForDrag("LeftButton");header:SetScript("OnDragStart",function() f:StartMoving() end)
     header:SetScript("OnDragStop",function() f:StopMovingOrSizing();self:Persist() end)
-    local logo=label(header,"GameFontNormalLarge");logo:SetPoint("LEFT",8,0);logo:SetText("CraftForth  |  Crafting");tint(logo,gold)
+    local emblem=header:CreateTexture(nil,"ARTWORK");emblem:SetSize(26,26);emblem:SetPoint("LEFT",6,0);emblem:SetTexture("Interface\\AddOns\\CraftForth\\Media\\Icon")
+    local logo=label(header,"GameFontNormalLarge");logo:SetPoint("LEFT",emblem,"RIGHT",7,0);logo:SetText("CraftForth  |  1.0a1");tint(logo,gold)
     local close=button(f,"X",28,25,function() self:Native() end);close:SetPoint("TOPRIGHT",-10,-8)
     local native=button(f,"Default UI",95,25,function() self:Native() end);native:SetPoint("RIGHT",close,"LEFT",-6,0)
     local auto=button(f,s.autoOpen==false and "Auto: OFF" or "Auto: ON",82,25,function(b) s.autoOpen=s.autoOpen==false;b:SetText(s.autoOpen and "Auto: ON" or "Auto: OFF") end)
@@ -368,7 +373,7 @@ function U:Build()
 end
 function U:Show()
     self:Build()
-    if WorldMapFrame and WorldMapFrame:IsShown() then return end
+    if (InCombatLockdown and InCombatLockdown()) or (WorldMapFrame and WorldMapFrame:IsShown()) then return end
     self.suppress=false;self.frame:Show()
     if self.session then self:BeginScan() end
 end
@@ -384,6 +389,7 @@ function U:Start()
     local timer=CreateFrame("Frame")
     timer:SetScript("OnUpdate",function(_,elapsed)
         if not self.frame:IsShown() then return end
+        if InCombatLockdown and InCombatLockdown() then self.combatHidden=true;self.frame:Hide();return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
         if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
         if ns.Pricing and self.priceRevision~=ns.Pricing.revision then
@@ -410,16 +416,23 @@ function U:Start()
     table.insert(A.listeners,function(event)
         mapHook()
         if event=="PLAYER_LOGIN" and self.StartMinimap then self:StartMinimap() end
+        if event=="PLAYER_REGEN_DISABLED" then
+            if self.frame:IsShown() then self.combatHidden=true;self.frame:Hide() end
+            return
+        elseif event=="PLAYER_REGEN_ENABLED" then
+            if self.combatHidden then self.combatHidden=false;if not self.suppress and not (WorldMapFrame and WorldMapFrame:IsShown()) then self:Show() end end
+            return
+        end
         if event=="TRADE_SKILL_SHOW" then
             self.session=true;self.suppress=false
             if settings().autoOpen~=false then self:Show() end
             self.delay=.25
         elseif event=="TRADE_SKILL_CLOSE" then
-            self.session=false;self:CancelScan();self.frame:Hide();self.mapHidden=false
+            self.session=false;self.delay=nil;self:CancelScan();self.frame:Hide();self.mapHidden=false;self.combatHidden=false
         elseif event=="TRADE_SKILL_DATA_SOURCE_CHANGING" then
             self:CancelScan();if self.frame:IsShown() then self:RefreshList() end
         elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" or event=="NEW_RECIPE_LEARNED" or event=="SKILL_LINES_CHANGED" or event=="BAG_UPDATE_DELAYED" then
-            if self.session and self.frame:IsShown() then self.delay=.25 end
+            if self.session and self.frame:IsShown() then self.delay=.25;self.craft:SetEnabled(false);self.craftAll:SetEnabled(false) end
         elseif event=="ITEM_DATA_LOAD_RESULT" and self.frame:IsShown() and not self.scan then self.detailDirty=true end
     end)
 end

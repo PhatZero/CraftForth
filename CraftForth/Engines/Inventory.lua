@@ -139,7 +139,7 @@ function I.ObserveRecipes(ctx,recipes,source)
             and A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",key)==true then
             local previous=p.recipes[key] or {}
             if r.schematicComplete==true then
-                previous.schematic=copy({id=r.id,professionID=r.professionID,outputItemID=r.outputItemID,quantityMin=r.quantityMin,quantityMax=r.quantityMax,slots=r.slots,schematicComplete=true,currentSchematicComplete=false,learned=r.learned})
+                previous.schematic=copy({id=r.id,professionID=r.professionID,outputItemID=r.outputItemID,quantityMin=r.quantityMin,quantityMax=r.quantityMax,recipeType=r.recipeType,special=r.special,disabled=r.disabled,hasCooldown=r.hasCooldown,cooldownRemaining=r.cooldownRemaining,slots=r.slots,schematicComplete=true,currentSchematicComplete=false,learned=r.learned})
                 previous.schematicObservedAt=t
             end
             previous.learned=r.learned;previous.observedAt=t;previous.name=r.name

@@ -21,3 +21,6 @@
 
 - Add native full AH scan, market snapshots, bounded scan history, quantity-aware stack quotes and explicit missing/stale states.
 - Add optional Auctionator fallback, observed vendor prices, manual overrides, fee estimates and Market screen.
+
+- Add six-mode full-route leveling optimizer, cumulative market-depth pricing, intermediate output reuse, conditional trainer hints, orange-only option and skill-up estimates.
+- Add Leveling screen with consolidated acquisition list, live recalculation and next-recipe navigation.

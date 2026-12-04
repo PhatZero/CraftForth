@@ -1,3 +1,10 @@
+# 1.0a2 — Native profession replacement
+
+- Replace the visible native profession panel by default, retaining its internal session for data and crafting.
+- Default UI and /cf native restore the panel, X/Escape close it, and /cf switches back.
+- Standard direct crafting defaults on for new settings; unsupported recipes retain native fallback.
+- Add simulated native replacement, restoration, linked-view and close tests.
+
 # 1.0a1 — Local QA alpha
 
 - Integrated all major CraftForth modules for Forever interface 16001.

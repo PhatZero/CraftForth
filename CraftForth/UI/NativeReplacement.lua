@@ -7,51 +7,86 @@ local function own(c)
     local skill=A.KnownProfessions()[c.id]
     return skill and skill.rank>0 or type(c.skill)=="number" and c.skill>0
 end
--- Keep the native session alive. Never call Hide on it to claim the display.
+-- Preserve native geometry, anchors, strata and the trade-skill session.
+-- Never shrink/reparent the frame: third-party panels can be anchored to it.
+local function replacementEnabled()
+    local config=ns.db and ns.db.settings and ns.db.settings.craftingUI
+    return not config or config.autoOpen~=false
+end
+local function protected(f)
+    return f.IsProtected and f:IsProtected()
+end
+local function mute(saved,f)
+    if f.IsMouseEnabled and f.EnableMouse and f:IsMouseEnabled() then
+        if protected(f) then error("Protected native mouse region") end
+        if saved.mouse[f]==nil then saved.mouse[f]=true end
+        f:EnableMouse(false)
+    end
+    if f.GetChildren then
+        for _,child in ipairs({f:GetChildren()}) do
+            if shown(child) then mute(saved,child) end
+        end
+    end
+end
 function U:RestoreNative()
     local saved=self.nativeState
-    if not saved then return true end
+    if not saved then self.nativeRestorePending=nil;return true end
     if combat() then self.nativeRestorePending=true;return false end
     local f=saved.frame
-    local ok,err=pcall(function()
-        f:SetScale(saved.scale)
-        f:SetAlpha(saved.alpha)
-        if saved.strata then f:SetFrameStrata(saved.strata) end
-        if saved.mouse~=nil then f:EnableMouse(saved.mouse) end
-    end)
-    if not ok then if ns.RecordError then ns.RecordError("native restore",err) end;return false end
+    local success=true
+    -- Each restoration is independent: one failed child must not strand the root.
+    local ok,err=pcall(f.SetAlpha,f,saved.alpha)
+    if not ok then success=false;if ns.RecordError then ns.RecordError("native alpha restore",err) end end
+    for child,value in pairs(saved.mouse) do
+        local restored,why=pcall(child.EnableMouse,child,value)
+        if restored then saved.mouse[child]=nil
+        else success=false;if ns.RecordError then ns.RecordError("native mouse restore",why) end end
+    end
+    if not success then self.nativeRestorePending=true;return false end
     self.nativeState=nil;self.nativeRestorePending=nil
-    if shown(f) and type(UpdateUIPanelPositions)=="function" then pcall(UpdateUIPanelPositions,f) end
     return true
 end
 function U:ClaimNative()
-    if combat() or self.suppress or not self.session or not self.frame:IsShown() or not own(A.ProfessionContext()) then return false end
+    if not replacementEnabled() or self.nativeRestorePending or combat() or self.suppress or not self.session or not self.frame:IsShown() or not own(A.ProfessionContext()) then return false end
     local f=_G.ProfessionsFrame
-    if not shown(f) or not f.GetAlpha or not f.SetAlpha or not f.SetScale or not f.GetScale then return false end
-    if self.nativeState then
-        if self.nativeState.frame~=f then return false end
-        if f:GetAlpha()==0 and f:GetScale()==.001 then return true end
-        local ok=pcall(function() f:SetAlpha(0);f:SetScale(.001) end)
-        return ok
+    if not shown(f) or not f.GetAlpha or not f.SetAlpha then return false end
+    if self.nativeState and self.nativeState.frame~=f then
+        if not self:RestoreNative() then return false end
     end
-    local scale,alpha=f:GetScale(),f:GetAlpha()
-    if type(scale)~="number" or scale<=0 or type(alpha)~="number" or alpha<=0 then return false end
-    local mouse
-    if f.IsMouseEnabled then mouse=f:IsMouseEnabled() end
-    self.nativeState={frame=f,scale=scale,alpha=alpha,mouse=mouse,strata=f.GetFrameStrata and f:GetFrameStrata()}
+    if not self.nativeState then
+        local alpha=f:GetAlpha()
+        if type(alpha)~="number" or alpha<=0 or protected(f) then return false end
+        self.nativeState={frame=f,alpha=alpha,mouse={}}
+    end
+    local saved=self.nativeState
     local ok,err=pcall(function()
-        f:SetAlpha(0)
-        f:SetScale(.001)
-        if f.SetFrameStrata then f:SetFrameStrata("BACKGROUND") end
-        if mouse~=nil then f:EnableMouse(false) end
+        -- Do not touch native size, scale, strata, points or secure controls.
+        mute(saved,f)
+        if f:GetAlpha()~=0 then f:SetAlpha(0) end
     end)
-    if not ok then self:RestoreNative();if ns.RecordError then ns.RecordError("native replacement",err) end;return false end
+    if not ok then
+        self:RestoreNative()
+        self.suppress=true
+        self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil
+        self:Message("Native replacement unavailable; Default UI retained.")
+        if ns.RecordError then ns.RecordError("native replacement",err) end
+        return false
+    end
     return true
 end
 function U:Native()
     self.suppress=true;self.mapHidden=false;self.combatHidden=false
-    self:RestoreNative()
+    local restored=self:RestoreNative()
     self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil
+    -- A deliberate handoff should not be immediately reclaimed by polling.
+    self.bookBypass=true
+    if restored and self.session and not combat() then
+        local page=_G.ProfessionsFrame and _G.ProfessionsFrame.CraftingPage
+        if page and type(page.ValidateControls)=="function" then
+            local ok,err=pcall(page.ValidateControls,page)
+            if not ok and ns.RecordError then ns.RecordError("native controls",err) end
+        end
+    end
     if not self.session and not combat() then
         self.bookBypass=true
         if type(ProfessionsBookFrame_LoadUI)=="function" then pcall(ProfessionsBookFrame_LoadUI) end
@@ -63,24 +98,28 @@ end
 function U:Close()
     self.suppress=true;self.mapHidden=false;self.combatHidden=false
     local f=self.nativeState and self.nativeState.frame
-    self:RestoreNative()
+    local restored=self:RestoreNative()
     self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil
-    if self.session and shown(f) and not combat() then
+    if restored and self.session and shown(f) and not combat() then
         -- Close via the normal panel mechanism; do not replace its event handlers.
         if type(HideUIPanel)=="function" then pcall(HideUIPanel,f) else pcall(f.Hide,f) end
     end
 end
 function U:NativeTick()
     if self.nativeRestorePending and not combat() then self:RestoreNative() end
+    if not replacementEnabled() then
+        if self.nativeState then self:RestoreNative() end
+        return
+    end
     if combat() or (WorldMapFrame and WorldMapFrame:IsShown()) then return end
     local book=_G.ProfessionsBookFrame
-    if not shown(book) then self.bookBypass=nil end
-    if shown(book) and not self.bookBypass then
+    if not shown(book) and not self.suppress then self.bookBypass=nil end
+    if shown(book) and (not self.bookBypass or not self.suppress) then
         if type(HideUIPanel)=="function" then pcall(HideUIPanel,book) else pcall(book.Hide,book) end
         if not shown(book) then self:Show();self:RefreshProfessionNav() end
     end
     local native=_G.ProfessionsFrame
-    if shown(native) and not self.session then
+    if shown(native) and not self.session and not self.suppress then
         self.suppress=false;self.session=true;self:Show()
     end
     if not self.session or self.suppress then return end

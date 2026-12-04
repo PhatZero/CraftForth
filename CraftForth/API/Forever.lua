@@ -171,7 +171,7 @@ function A.Recipe(id)
     local schematic = call(C_TradeSkillUI,"GetRecipeSchematic",id,false)
     local owner = call(C_TradeSkillUI,"GetProfessionInfoByRecipeID",id)
     local out = {id=id,professionID=positive(field(owner,"parentProfessionID")) or positive(field(owner,"professionID")),recipeSkillLineID=positive(field(owner,"professionID")),name=str(field(info,"name")),icon=positive(field(info,"icon")),
-        learned=bool(field(info,"learned")),disabled=bool(field(info,"disabled")),canCraft=bool(field(info,"craftable")),canCreateMultiple=bool(field(info,"canCreateMultiple")),disabledReason=str(field(info,"disabledReason")),special=field(info,"isEnchantingRecipe")==true or field(info,"isSalvageRecipe")==true or field(info,"isGatheringRecipe")==true or field(info,"isRecraft")==true or field(info,"isDummyRecipe")==true or field(info,"supportsQualities")==true,difficulty=integer(field(info,"relativeDifficulty")),
+        categoryID=positive(field(info,"categoryID")),learned=bool(field(info,"learned")),disabled=bool(field(info,"disabled")),canCraft=bool(field(info,"craftable")),canCreateMultiple=bool(field(info,"canCreateMultiple")),disabledReason=str(field(info,"disabledReason")),special=field(info,"isEnchantingRecipe")==true or field(info,"isSalvageRecipe")==true or field(info,"isGatheringRecipe")==true or field(info,"isRecraft")==true or field(info,"isDummyRecipe")==true or field(info,"supportsQualities")==true,difficulty=integer(field(info,"relativeDifficulty")),
         craftable=integer(call(C_TradeSkillUI,"GetCraftableCount",id)),slots={},schematicComplete=false}
     local remaining=call(C_TradeSkillUI,"GetRecipeCooldown",id)
     out.cooldownRemaining=number(remaining)
@@ -207,6 +207,19 @@ function A.Recipe(id)
 end
 
 -- Membership evidence must come from the current profession or its child skill line.
+function A.Category(id)
+    if not positive(id) then return nil end
+    local info=call(C_TradeSkillUI,"GetCategoryInfo",id)
+    if type(info)=="string" and info~="" then return info end
+    local name=str(field(info,"name"))
+    local parent=positive(field(info,"parentCategoryID"))
+    if parent and parent~=id then
+        local p=call(C_TradeSkillUI,"GetCategoryInfo",parent)
+        local pn=type(p)=="string" and p or str(field(p,"name"))
+        if pn and name and pn~=name then return pn.." / "..name end
+    end
+    return name
+end
 function A.BindRecipe(r,ctx,filtered)
     if not r or not ctx then return false end
     if r.professionID==ctx.id or (ctx.childID and r.professionID==ctx.childID) then r.professionID=ctx.id;return true end

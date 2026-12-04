@@ -9,8 +9,8 @@
 - [ ] 7. Crafting UI, minimap, native fallback and guarded craft request implemented; CI passed ([run 8](https://github.com/PhatZero/CraftForth/actions/runs/47231347319)); live QA and native-frame replacement pending
 - [ ] 8. Inventory engine and materials UI implemented; live bank/alt and interface QA pending
 - [ ] 9. Native replicate scanner, market pricing and quantity-aware estimates implemented; client QA pending
-- [ ] 10. Dynamic full-route beam optimizer and Leveling interface implemented; live QA pending
-- [ ] 11. Crafting queue and shopping list
+- [ ] 10. Dynamic full-route beam optimizer and Leveling interface implemented; CI passed ([run 48](https://github.com/PhatZero/CraftForth/actions/runs/47241679774)); live QA pending
+- [ ] 11. Persistent queue, ordered material reservations and shopping interface implemented; live QA pending
 - [ ] 12. Market, profitability, make-vs-buy
 - [ ] 13. Collection, gathering, camping, eligible perks
 - [ ] 14. Regression tests, performance checks, local QA build

@@ -24,7 +24,6 @@ Engines/Pricing.lua
 Engines/Economy.lua
 Engines/Leveling.lua
 Engines/Queue.lua
-Engines/Economy.lua
 UI/CraftingModel.lua
 UI/Window.lua
 UI/Minimap.lua
@@ -32,6 +31,5 @@ UI/Materials.lua
 UI/Market.lua
 UI/Leveling.lua
 UI/Queue.lua
-UI/Profit.lua
 UI/Profit.lua
 Core/Bootstrap.lua

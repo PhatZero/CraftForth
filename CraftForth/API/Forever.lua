@@ -82,6 +82,24 @@ function A.Skill(id)
         modifier=number(field(v,"modifier")),temporary=number(field(v,"tempPoints")),categoryID=integer(field(v,"skillLineCategoryID"))}
 end
 
+-- Native profession book uses spellbook indices and skill-line IDs.
+function A.KnownProfessions()
+    local out={}
+    local a,b,c,d,e,f,g=call(_G,"GetProfessions")
+    if has(_G,"GetProfessions") and has(_G,"GetProfessionInfo") then
+        for _,index in pairs({a,b,c,d,e,f,g}) do
+            if positive(index) then
+                local name,icon,rank,max,_,_,id=call(_G,"GetProfessionInfo",index)
+                if positive(id) and positive(rank) and positive(max) then out[id]={id=id,name=str(name),icon=positive(icon),rank=rank,maxRank=max} end
+            end
+        end
+    end
+    for _,id in ipairs({129,164,165,171,182,185,186,197,202,333,356,393}) do
+        local r=A.Skill(id)
+        if r and r.rank>0 and r.maxRank>0 and not out[id] then out[id]=r end
+    end
+    return out
+end
 function A.SkillLines()
     local count, err = call(C_SkillInfo,"GetNumSkillLines")
     if not integer(count) then return nil,err or "unavailable" end
@@ -302,7 +320,7 @@ function A.RequestCraft(id,quantity,pid,enabled,reservation)
     return true
 end
 
-local events={"UNIT_SPELLCAST_START","UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_FAILED_QUIET","REPLICATE_ITEM_LIST_UPDATE","MERCHANT_SHOW","MERCHANT_UPDATE","ITEM_LOCK_CHANGED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BANK_TABS_CHANGED","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
+local events={"UNIT_SPELLCAST_START","UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_FAILED_QUIET","REPLICATE_ITEM_LIST_UPDATE","MERCHANT_SHOW","MERCHANT_UPDATE","ITEM_LOCK_CHANGED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BANK_TABS_CHANGED","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE","ADDON_LOADED","TRADE_SKILL_NAME_UPDATE",
     "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","TRADE_SKILL_DATA_SOURCE_CHANGING","NEW_RECIPE_LEARNED",
     "BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","AUCTION_HOUSE_SHOW",
     "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}

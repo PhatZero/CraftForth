@@ -39,8 +39,14 @@ function I.Init(identity)
     if type(db.characters[identity.key])~="table" then db.characters[identity.key]={} end
     I.db=db; I.identity=identity; I.character=db.characters[identity.key]
     I.character.identity=copy(identity)
+    for _,scope in ipairs({"bags","bank"}) do
+        local snap=I.character[scope]
+        if snap~=nil and (type(snap)~="table" or not validCounts(snap.counts)) then I.character[scope]=nil end
+    end
     if type(I.character.professions)~="table" then I.character.professions={} end
     if type(I.character.reservations)~="table" then I.character.reservations={} end
+    for k,v in pairs(I.character.professions) do if not id(k) or type(v)~="table" then I.character.professions[k]=nil elseif v.recipes~=nil and type(v.recipes)~="table" then v.recipes={} end end
+    for k,v in pairs(I.character.reservations) do if type(k)~="string" or not validCounts(v) then I.character.reservations[k]=nil end end
     I.bagCurrent=false;I.bankCurrent=false;I.sharedCurrent=false;I.bankOpen=false
     I.delta=nil;I.sessionBagBaseline=false
     return true
@@ -49,7 +55,7 @@ function I.SaveSnapshot(target,scope,counts,observedAt,extras)
     if type(target)~="table" or not validCounts(counts) or not id(observedAt) then return nil,"invalid_snapshot" end
     local previous=target[scope]
     local delta={}
-    if previous and validCounts(previous.counts) then
+    if type(previous)=="table" and validCounts(previous.counts) then
         for k,v in pairs(previous.counts) do delta[k]=(counts[k] or 0)-v end
         for k,v in pairs(counts) do if previous.counts[k]==nil then delta[k]=v end end
         for k,v in pairs(delta) do if v==0 then delta[k]=nil end end

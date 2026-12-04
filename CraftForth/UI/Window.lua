@@ -176,15 +176,17 @@ function U:Details(row)
             if st.station then lines[#lines+1]="Station: "..st.station end
         end
         if live and live.quantityMin then lines[#lines+1]="Output per craft: "..live.quantityMin.."–"..tostring(live.quantityMax or live.quantityMin) end
-        local cost,value=M.Price(row)
-        lines[#lines+1]= "Material purchase estimate: "..coin(cost)
-        lines[#lines+1]="AH output value: "..coin(value)
-        if cost or value then lines[#lines+1]="Market estimates; inspect source and age in Market" end
         if live and live.disabledReason then lines[#lines+1]=live.disabledReason end
         local available=ns.Inventory and ns.Inventory.LiveCraftCounts(bag,"recipe:"..M.Key(self.pid,row.id)) or counts
         self.max=M.MaxCraft(live,available)
         if not self.session or self.scan or not self.context or self.context.id~=self.pid or not live or live.learned~=true then self.max=0 end
         self.qty=math.max(1,math.min(self.qty or 1,math.max(1,self.max)))
+        local cost,value,cash=M.Price(row,available,self.qty)
+        lines[#lines+1]="Material replacement cost: "..coin(cost)
+        lines[#lines+1]="Missing materials cash estimate: "..coin(cash)
+        lines[#lines+1]="AH output ask estimate: "..coin(value)
+        if value and ns.Pricing then lines[#lines+1]="After estimated AH cut: "..coin(ns.Pricing.Net(value,ns.Pricing.Cut())) end
+        if cost or value then lines[#lines+1]="Market estimates; inspect source and age in Market" end
         self.detail:SetText(table.concat(lines,"\n"))
         if self.infoChild then self.infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4)) end
         local y=0

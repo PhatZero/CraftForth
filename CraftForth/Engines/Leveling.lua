@@ -15,12 +15,16 @@ end
 local function get(t,k) return t[k] or 0 end
 local function inc(t,k,n) local v=get(t,k)+n;t[k]=v~=0 and v or nil end
 -- These rates are planning assumptions, not measured game probabilities.
-function L.Crafts(color,buffer)
+function L.Crafts(color,buffer,recipe,skill)
     if color=="orange" then return 1 end
-    if color=="yellow" then return math.ceil(2*(1+(buffer or 0)/100)) end
-    if color=="green" then return math.ceil(4*(1+(buffer or 0)/100)) end
+    if color=="yellow" or color=="green" then
+        local chance=recipe and skill and recipe.gray>recipe.yellow and (recipe.gray-skill)/(recipe.gray-recipe.yellow) or (color=="yellow" and .5 or .25)
+        if chance<=0 then return nil end
+        local n=math.ceil((1+(buffer or 0)/100)/math.min(1,chance))
+        if n<=50 then return n end -- Avoid pathological near-gray estimates.
+    end
 end
-function L.Prepare(pid,live,start)
+function L.Prepare(pid,live,start,includeFuture)
     local out,omitted={},0
     for id,r in pairs(live or {}) do
         local st=ns.Catalog.Get(pid,id)
@@ -29,19 +33,31 @@ function L.Prepare(pid,live,start)
         -- Current ownership is independently checked by the UI before supplying live data.
         -- Disabled due solely to materials can still be planned; special recipes cannot.
         local standard=r.recipeType==1 and pos(r.outputItemID) and pos(r.quantityMin)
+        local enchant=r.recipeType==3 and pid==333
+        local supported=standard and not r.special or enchant
         if r.learned==true and r.professionID==pid and st and st.complete and pos(st.yellow) and pos(st.gray)
            and int(st.green) and st.yellow<=st.green and st.green<=st.gray and req and validCounts(req)
-           and standard and not r.special and not (r.currentSchematicComplete==false)
-           and not (r.disabled==true and type(r.disabledReason)=="string" and r.disabledReason~="")
-           and not (r.cooldown==true or (type(r.cooldownRemaining)=="number" and r.cooldownRemaining>0)) then
+           and supported and not (r.currentSchematicComplete==false)
+           and not (r.disabled==true and r.craftable==nil)
+           and not (r.hasCooldown==true or r.cooldown==true or (type(r.cooldownRemaining)=="number" and r.cooldownRemaining>0)) then
             local color=ns.CraftingModel and ns.CraftingModel.Color({live=r,static=st},start)
             local predicted=ns.Catalog.Difficulty(st,start)
             -- Do not project a threshold table contradicted by a known current color.
             if not color or color==predicted then
-                out[#out+1]={id=id,name=r.name or st.name,professionID=pid,req=req,output=r.outputItemID,amount=r.quantityMin,yellow=st.yellow,green=st.green,gray=st.gray,
+                out[#out+1]={id=id,name=r.name or st.name,professionID=pid,req=req,output=standard and r.outputItemID or nil,amount=standard and r.quantityMin or 0,nativeOnly=enchant or r.disabled==true,yellow=st.yellow,green=st.green,gray=st.gray,
                     tools=st.tools,station=st.station}
             else omitted=omitted+1 end
         elseif r.learned==true then omitted=omitted+1 end
+    end
+    if includeFuture then
+        for _,st in ipairs(ns.Catalog.List(pid)) do
+            local seen=live and live[st.id]
+            local trainer=false;for _,source in ipairs(st.sourceHints or {}) do if source=="trainer" then trainer=true end end
+            if trainer and st.complete and int(st.trainerSkillHint) and pos(st.yellow) and pos(st.gray) and int(st.green) and st.yellow<=st.green and st.green<=st.gray and st.trainerSkillHint<st.gray and not (seen and seen.learned==true) and (pos(st.outputItemID) and pos(st.outputQuantity) or pid==333) then
+                local req={};for _,g in ipairs(st.reagents or {}) do inc(req,g.itemID,g.quantity) end
+                if validCounts(req) then out[#out+1]={id=st.id,name=st.name,professionID=pid,req=req,output=st.outputItemID,amount=st.outputQuantity or 0,yellow=st.yellow,green=st.green,gray=st.gray,learnAt=st.trainerSkillHint,conditional=true,nativeOnly=true,tools=st.tools,station=st.station} end
+            end
+        end
     end
     table.sort(out,function(a,b) return a.id<b.id end)
     return out,omitted
@@ -52,7 +68,7 @@ end
 local function clone(s)
     return {owned=copy(s.owned),made=copy(s.made),extra=copy(s.extra),bought=copy(s.bought),missing=copy(s.missing),
         cash=s.cash,ownedCost=s.ownedCost,ownedUnknown=s.ownedUnknown,credit=s.credit,units=s.units,crafts=s.crafts,
-        unknown=s.unknown,lowConfidence=s.lowConfidence,estimated=s.estimated,parent=s.parent,step=s.step}
+        unknown=s.unknown,lowConfidence=s.lowConfidence,estimated=s.estimated,trained=copy(s.trained),trainingCount=s.trainingCount,parent=s.parent,step=s.step}
 end
 local function rank(s,mode)
     local net=s.cash+s.ownedCost-s.credit
@@ -66,13 +82,14 @@ end
 local function less(a,b,mode)
     local x,y=rank(a,mode),rank(b,mode)
     for i=1,#x do if x[i]~=y[i] then return x[i]<y[i] end end
+    if a.trainingCount~=b.trainingCount then return a.trainingCount<b.trainingCount end
     if a.lowConfidence~=b.lowConfidence then return a.lowConfidence<b.lowConfidence end
     if a.ownedUnknown~=b.ownedUnknown then return a.ownedUnknown<b.ownedUnknown end
     return (a.step and a.step.id or 0)<(b.step and b.step.id or 0)
 end
 local function sig(s)
     local a={}
-    for _,t in ipairs({s.owned,s.made,s.extra,s.bought,s.missing}) do
+    for _,t in ipairs({s.owned,s.made,s.extra,s.bought,s.missing,s.trained}) do
         local b={}
         for _,k in ipairs(keys(t)) do local v=t[k];b[#b+1]=k..":"..(type(v)=="table" and (v.units..":"..v.cost) or tostring(v)) end
         a[#a+1]=table.concat(b,",")
@@ -87,7 +104,7 @@ function L.Solve(input,yieldWork)
     local mode=input.mode or "Cheapest";if not modes[mode] then return nil,"invalid_strategy" end
     local buffer=input.buffer or 0;if not int(buffer) or buffer>100 then return nil,"invalid_buffer" end
     local width=math.max(1,math.min(16,input.width or 8));local limit=input.limit or 100000
-    local goal=math.min(target,cap)
+    local goal=input.future and target or math.min(target,cap)
     local recipes=input.recipes or {}
     local qcache,vcache,rcache={}, {}, {}
     local function quote(id,n)
@@ -110,7 +127,7 @@ function L.Solve(input,yieldWork)
         rcache[id]=int(value) and value or 0
         return rcache[id]
     end
-    local root={owned=copy(input.stock),made={},extra={},bought={},missing={},cash=0,ownedCost=0,ownedUnknown=0,credit=0,units=0,crafts=0,unknown=0,lowConfidence=0,estimated=0}
+    local root={owned=copy(input.stock),made={},extra={},bought={},missing={},cash=0,ownedCost=0,ownedUnknown=0,credit=0,units=0,crafts=0,unknown=0,lowConfidence=0,estimated=0,trained={},trainingCount=0}
     local function consume(s,id,n)
         local take=math.min(n,get(s.made,id));inc(s.made,id,-take);s.credit=s.credit-take*resale(id);n=n-take
         take=math.min(n,get(s.extra,id));inc(s.extra,id,-take);n=n-take
@@ -120,11 +137,13 @@ function L.Solve(input,yieldWork)
         local old=s.bought[id]
         local previous=old and old.units or 0
         -- Requote total physical units needed, so expensive tiers cannot be reused for free.
-        local q,why=quote(id,previous+n)
+        local unresolved=get(s.missing,id)
+        local q,why=quote(id,previous+unresolved+n)
         if q then
             s.cash=s.cash+q.cost-(old and old.cost or 0)
-            s.units=s.units+q.units-previous
-            inc(s.extra,id,q.units-previous-n)
+            s.units=s.units+q.units-previous-unresolved
+            s.unknown=s.unknown-unresolved;s.missing[id]=nil
+            inc(s.extra,id,q.units-previous-unresolved-n)
             if old and old.confidence==false then s.lowConfidence=s.lowConfidence-1 end
             local confidence=q.depthKnown==true and q.freshness~="stale" and q.freshness~="unknown"
             if not confidence then s.lowConfidence=s.lowConfidence+1 end
@@ -140,17 +159,21 @@ function L.Solve(input,yieldWork)
         for _,s in ipairs(frontier) do
             for _,r in ipairs(recipes) do
                 local c=color(r,skill)
-                local n=L.Crafts(c,buffer)
-                if n and (mode~="Guaranteed" or c=="orange") and (not input.orangeOnly or c=="orange") then
+                local n=L.Crafts(c,buffer,r,skill)
+                if n and (not r.learnAt or skill>=r.learnAt) and (mode~="Guaranteed" or c=="orange") and (not input.orangeOnly or c=="orange") then
                     work=work+1
                     if work>limit then stopped="search_budget";break end
                     local z=clone(s)
                     for _,id in ipairs(keys(r.req)) do consume(z,id,r.req[id]*n) end
-                    inc(z.made,r.output,r.amount*n)
-                    z.credit=z.credit+resale(r.output)*r.amount*n
+                    if r.output and r.amount>0 then
+                        inc(z.made,r.output,r.amount*n)
+                        z.credit=z.credit+resale(r.output)*r.amount*n
+                    end
+                    local learn=r.conditional and not z.trained[r.id]
+                    if learn then z.trained[r.id]=true;z.trainingCount=z.trainingCount+1 end
                     z.crafts=z.crafts+n
                     if c~="orange" then z.estimated=z.estimated+1 end
-                    z.parent=s;z.step={id=r.id,name=r.name,professionID=r.professionID,from=skill,to=skill+1,crafts=n,color=c,output=r.output,quantity=r.amount*n,tools=r.tools,station=r.station}
+                    z.parent=s;z.step={id=r.id,name=r.name,professionID=r.professionID,from=skill,to=skill+1,crafts=n,color=c,output=r.output,quantity=r.amount*n,tools=r.tools,station=r.station,learn=learn,conditional=r.conditional,nativeOnly=r.nativeOnly}
                     local key=sig(z)
                     local existing=signatures[key]
                     if not existing or less(z,existing,mode) then
@@ -174,7 +197,7 @@ function L.Solve(input,yieldWork)
     local steps={}
     for i=#raw,1,-1 do
         local s=raw[i];local last=steps[#steps]
-        if last and last.id==s.id and last.color==s.color and last.to==s.from then
+        if last and last.id==s.id and last.color==s.color and last.to==s.from and not s.learn and not (input.future and s.from>=cap and (s.from==cap or s.from==75 or s.from==150 or s.from==225)) then
             last.to=s.to;last.crafts=last.crafts+s.crafts;last.quantity=last.quantity+s.quantity
         else steps[#steps+1]=copy(s) end
     end
@@ -184,11 +207,12 @@ function L.Solve(input,yieldWork)
     local byID={};for _,r in ipairs(recipes) do byID[r.id]=r end
     for _,s in ipairs(steps) do for id,n in pairs(byID[s.id].req) do inc(requirements,id,n*s.crafts) end end
     local reason=stopped
-    if reached==goal and target>cap then reason="training_required" end
-    local status=reached==target and (best.unknown>0 and "conditional" or "complete") or "partial"
+    if reached==goal and target>cap and not input.future then reason="training_required" end
+    local training=best.trainingCount>0 or reached>cap
+    local status=reached==target and ((best.unknown>0 or training or best.lowConfidence>0 or best.estimated>0) and "conditional" or "complete") or "partial"
     return {start=start,target=target,cap=cap,reached=reached,mode=mode,status=status,reason=reason,steps=steps,crafts=best.crafts,
         cash=best.unknown==0 and best.cash or nil,knownCash=best.cash,ownedValue=best.ownedUnknown==0 and math.ceil(best.ownedCost) or nil,
         estimatedResale=best.credit,net=best.unknown==0 and best.ownedUnknown==0 and math.ceil(best.cash+best.ownedCost-best.credit) or nil,
         purchases=best.bought,unpriced=best.missing,ownedUsed=used,intermediateSurplus=best.made,purchasedSurplus=best.extra,
-        requirements=requirements,unknownUnits=best.unknown,lowConfidence=best.lowConfidence,estimatedPoints=best.estimated,work=work}
+        requirements=requirements,unknownUnits=best.unknown,lowConfidence=best.lowConfidence,estimatedPoints=best.estimated,trainingRequired=training,trainingRecipes=best.trainingCount,work=work}
 end

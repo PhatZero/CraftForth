@@ -58,6 +58,7 @@ function U:LoadLevelingPrefs()
     self.levelLoading=false;self.levelPlan=nil;self.levelJob=nil;self.levelActive=p and p.active==true or false;self.levelFingerprint=nil
 end
 function U:ShowLeveling()
+    if self.HideDiscovery then self:HideDiscovery() end
     if self.HideProfit then self:HideProfit() end
     if self.HideQueue then self:HideQueue() end
     if not self.frame or not self.frame:IsShown() then return end

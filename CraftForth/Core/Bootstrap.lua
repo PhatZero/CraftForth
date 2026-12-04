@@ -39,8 +39,11 @@ frame:SetScript("OnEvent", function(self, event, name)
     if ns.API then ns.API.Start() end
     if ns.Inventory then ns.Inventory.Start() end
     if ns.Pricing then ns.Pricing.Start() end
+    if ns.Queue then ns.Queue.Start() end
     if ns.UI then ns.UI:Start() end
     SlashCmdList.CRAFTFORTH = function(message)
+        if message == "queue" and ns.UI then ns.UI:Show();ns.UI:ShowQueue("Queue");return end
+        if message == "shopping" and ns.UI then ns.UI:Show();ns.UI:ShowQueue("Shopping");return end
         if message == "leveling" and ns.UI then ns.UI:Show();ns.UI:ShowLeveling();return end
         if message == "prices" and ns.Pricing then ns.Pricing.Diagnostics();return end
         if message == "market" and ns.UI then ns.UI:Show();ns.UI:ShowMarket();return end

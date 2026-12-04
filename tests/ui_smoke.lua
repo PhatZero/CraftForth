@@ -19,6 +19,7 @@ function Methods:GetStringHeight() return 100 end
 function Methods:SetScale(s) self.scale=s end
 function Methods:GetEffectiveScale() return self.scale end
 function Methods:GetScale() return self.scale end
+function Methods:GetChildren() return unpack(self.children or {}) end
 function Methods:GetAlpha() return self.alpha or 1 end
 function Methods:SetAlpha(v) self.alpha=v end
 function Methods:IsMouseEnabled() return self.mouse~=false end
@@ -56,7 +57,7 @@ for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a5" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a6" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle
@@ -75,14 +76,24 @@ combat=true;ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_REGEN_DISABLED");a
 combat=false;ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_REGEN_ENABLED");assert(U.frame:IsShown())
 -- Simulated native profession panel retains its session while concealed.
 ProfessionsFrame=new(UIParent);ProfessionsFrame:SetSize(700,600);ProfessionsFrame:SetScale(.85);ProfessionsFrame:SetAlpha(.9)
+local child=new(ProfessionsFrame);local disabledChild=new(ProfessionsFrame);disabledChild:EnableMouse(false)
+ProfessionsFrame.children={child,disabledChild}
+local controlsValidated=0;ProfessionsFrame.CraftingPage={ValidateControls=function() controlsValidated=controlsValidated+1 end}
 local originalContext=ns.API.ProfessionContext
 ns.API.ProfessionContext=function() return {id=171,skill=50,maxSkill=75,linked=false,guild=false,npc=false} end
 ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW")
 assert(U.session and U.frame:IsShown() and ProfessionsFrame:IsShown())
-assert(ProfessionsFrame:GetAlpha()==0 and ProfessionsFrame:GetScale()==.001 and not ProfessionsFrame:IsMouseEnabled())
-ProfessionsFrame:SetScale(1);U:NativeTick();assert(ProfessionsFrame:GetScale()==.001)
+assert(ProfessionsFrame:GetAlpha()==0 and ProfessionsFrame:GetScale()==.85 and not ProfessionsFrame:IsMouseEnabled() and not child:IsMouseEnabled())
+assert(ProfessionsFrame:GetWidth()==700 and ProfessionsFrame:GetHeight()==600 and ProfessionsFrame:GetFrameStrata()=="HIGH")
+ProfessionsFrame:SetAlpha(.9);child:EnableMouse(true);U:NativeTick();assert(ProfessionsFrame:GetAlpha()==0 and ProfessionsFrame:GetScale()==.85 and not child:IsMouseEnabled())
 command("native");assert(not U.frame:IsShown() and ProfessionsFrame:IsShown() and U.session)
-assert(ProfessionsFrame:GetScale()==.85 and ProfessionsFrame:GetAlpha()==.9 and ProfessionsFrame:IsMouseEnabled())
+assert(ProfessionsFrame:GetScale()==.85 and ProfessionsFrame:GetAlpha()==.9 and ProfessionsFrame:IsMouseEnabled() and child:IsMouseEnabled() and not disabledChild:IsMouseEnabled())
+assert(controlsValidated==1)
+U:NativeTick();assert(not U.frame:IsShown() and ProfessionsFrame:GetAlpha()==.9)
+command("");assert(U.frame:IsShown() and ProfessionsFrame:GetAlpha()==0)
+command("replace off");U:NativeTick();assert(not U.frame:IsShown() and child:IsMouseEnabled() and ProfessionsFrame:GetAlpha()==.9)
+ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW");U:NativeTick();assert(not U.frame:IsShown() and ProfessionsFrame:GetAlpha()==.9)
+ns.db.settings.craftingUI.autoOpen=true
 command("");assert(U.frame:IsShown() and ProfessionsFrame:GetAlpha()==0)
 WorldMapFrame:Show();assert(not U.frame:IsShown() and U.session and ProfessionsFrame:GetAlpha()==0)
 WorldMapFrame:Hide();assert(U.frame:IsShown() and ProfessionsFrame:GetAlpha()==0)
@@ -117,6 +128,12 @@ for _,pid in ipairs({197,171,164,185}) do
 end
 C_TradeSkillUI=nil
 ProfessionsBookFrame=new(UIParent);ProfessionsBookFrame:Show();U:NativeTick();assert(not ProfessionsBookFrame:IsShown() and U.frame:IsShown())
+-- Refuse to conceal protected interactive children; restore everything already changed.
+U.session=true;U.suppress=false;ProfessionsFrame:Show();U.frame:Show()
+ns.API.ProfessionContext=function() return {id=171,skill=50,maxSkill=75,linked=false} end
+child.IsProtected=function() return true end
+assert(not U:ClaimNative() and child:IsMouseEnabled() and ProfessionsFrame:IsMouseEnabled() and ProfessionsFrame:GetAlpha()==.9)
+child.IsProtected=nil;ns.API.ProfessionContext=originalContext
 local before=#ns.errors
 table.insert(ns.API.listeners,function() error("synthetic diagnostic") end)
 ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_LOGIN");assert(#ns.errors==before+1)

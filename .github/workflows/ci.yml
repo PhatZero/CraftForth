@@ -31,6 +31,8 @@ jobs:
         run: lua5.1 tests/pricing.lua
       - name: Test full-route leveling optimization
         run: lua5.1 tests/leveling.lua
+      - name: Test queue and shopping accounting
+        run: lua5.1 tests/queue.lua
       - name: Package development build
         run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4

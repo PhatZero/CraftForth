@@ -254,6 +254,7 @@ end
 -- Actions are intentionally not called by any event/timer. The future UI must invoke
 -- from a direct hardware click. Do not pretend pcall grants protected permissions.
 function A.RequestCraft(id,quantity,pid,enabled,reservation)
+    if ns.Queue and ns.Queue.pending and reservation~=ns.Queue.key then return nil,"Queue craft pending" end
     if not positive(id) or not positive(quantity) then return nil,"invalid_request" end
     if not has(_G,"InCombatLockdown") then return nil,"combat_state_unavailable" end
     local combat=call(_G,"InCombatLockdown")
@@ -280,7 +281,7 @@ end
 local events={"UNIT_SPELLCAST_START","UNIT_SPELLCAST_SUCCEEDED","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_FAILED_QUIET","REPLICATE_ITEM_LIST_UPDATE","MERCHANT_SHOW","MERCHANT_UPDATE","ITEM_LOCK_CHANGED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LOGOUT","PLAYERBANKSLOTS_CHANGED","PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED","BANK_TABS_CHANGED","SKILL_LINES_CHANGED","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE",
     "TRADE_SKILL_LIST_UPDATE","TRADE_SKILL_DATA_SOURCE_CHANGED","TRADE_SKILL_DATA_SOURCE_CHANGING","NEW_RECIPE_LEARNED",
     "BAG_UPDATE_DELAYED","BANKFRAME_OPENED","BANKFRAME_CLOSED","AUCTION_HOUSE_SHOW",
-    "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT"}
+    "AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","ITEM_DATA_LOAD_RESULT","PLAYER_REGEN_DISABLED","PLAYER_REGEN_ENABLED"}
 function A.RegisterEvents(frame,callback)
     local registered,unsupported={},{}
     for _,event in ipairs(events) do
@@ -299,7 +300,8 @@ function A.Start()
     A.registered,A.unsupported=A.RegisterEvents(A.frame,function(_,event,...)
         A.revisions[event]=(A.revisions[event] or 0)+1
         for _,listener in ipairs(A.listeners) do
-            pcall(listener,event,...)
+            local ok,err=pcall(listener,event,...)
+            if not ok and ns.RecordError then ns.RecordError("event "..event,err) end
         end
     end)
 end

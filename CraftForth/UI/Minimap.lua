@@ -18,7 +18,7 @@ function U:StartMinimap()
     self.minimap=b
     b:SetSize(30,30);b:SetFrameStrata("MEDIUM");b:SetFrameLevel(Minimap:GetFrameLevel()+8)
     local icon=b:CreateTexture(nil,"ARTWORK");icon:SetPoint("CENTER");icon:SetSize(20,20)
-    icon:SetTexture("Interface\\Icons\\Trade_BlackSmithing");icon:SetTexCoord(.08,.92,.08,.92)
+    icon:SetTexture("Interface\\AddOns\\CraftForth\\Media\\Icon");icon:SetTexCoord(0,1,0,1)
     local ring=b:CreateTexture(nil,"OVERLAY");ring:SetSize(52,52);ring:SetPoint("TOPLEFT");ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     b:RegisterForClicks("LeftButtonUp","RightButtonUp")
     b:RegisterForDrag("LeftButton")
@@ -48,6 +48,7 @@ function U:StartMinimap()
         GameTooltip:AddLine("Right-click: hide",1,1,1);GameTooltip:Show()
     end)
     b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+    if Minimap.HookScript then Minimap:HookScript("OnSizeChanged",function() if not (InCombatLockdown and InCombatLockdown()) then self:UpdateMinimap() end end) end
     self:UpdateMinimap()
 end
 function U:ToggleMinimap()

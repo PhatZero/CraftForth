@@ -101,7 +101,7 @@ function U:ProfitGenerate()
     local opts={allowAuctionator=ns.db.settings.auctionatorFallback==true,failed=failed,deposit=deposit,duration=s.duration or 1,cashFirst=s.cashFirst==true}
     self.profitFingerprint=table.concat({I.revision,P.revision,self.liveRevision or 0,tostring(self.session),tostring(ctx and ctx.id)},":")
     self.profitJob={candidates=candidates,producers=producers,index=1,free=free,opts=opts,qty=qty}
-    self.profitStatus:SetText("Calculating "..#candidates.." recipe estimates. Sales are not guaranteed.")
+    self.profitStatus:SetText("Calculating "..#candidates.." estimates. Deposit override applies per batch. Sales are not guaranteed.")
     self:RenderProfit()
 end
 function U:ProfitTick(elapsed)
@@ -171,7 +171,8 @@ function U:RenderProfit()
         lines[#lines+1]="Vendor proceeds: "..money(sale.vendor).." ("..tostring(sale.vendorSource or "unknown")..") | AH net: "..money(sale.auction)
         lines[#lines+1]="Gross AH: "..money(sale.gross).." | Cut: "..sale.cut.."% | Posting deposit: "..money(sale.deposit).." | Lost deposit scenario: "..money(sale.loss)
         lines[#lines+1]="Preferred priced sale: "..tostring(sale.preferred or "Unknown").." | Profit: "..money(r.profit).." | Cash gain: "..money(r.cashGain)
-        lines[#lines+1]="ROI: "..percent(r.roi).." | Margin: "..percent(r.margin)
+        lines[#lines+1]="ROI: "..percent(r.roi).." | Margin: "..percent(r.margin).." | Break-even ask/unit: "..money(r.breakEven)
+        lines[#lines+1]="Initial materials + posting deposit: "..money(r.upfront)
         if sale.ask then lines[#lines+1]="Ask source: "..sale.ask.source.." / "..sale.ask.freshness.." | Listed units: "..tostring(sale.ask.quantity or "?").." | Listings: "..tostring(sale.ask.listings or "?") end
         local supply=E.Supply(r.recipe.output)
         if supply then lines[#lines+1]="Supply change: "..supply.change.." units since prior scan (not sales volume)." end
@@ -195,7 +196,10 @@ function U:ProfitQueue()
     for _,step in ipairs(row.plan.steps) do
         local r=A.Recipe(step.id)
         if r and not r.professionID and A.Call(C_TradeSkillUI,"IsRecipeInSkillLine",step.id,step.pid)==true then r.professionID=step.pid end
-        if not r or r.professionID~=ctx.id or A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",step.id)~=true or not E.Recipe(r,false) then self:Message("Recipe changed; refresh estimates.");return end
+        local normalized=r and E.Recipe(r,false)
+        if not normalized or r.professionID~=ctx.id or A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",step.id)~=true or normalized.output~=step.output or normalized.amount~=step.amount then self:Message("Recipe changed; refresh estimates.");return end
+        for id,n in pairs(step.req or {}) do if normalized.req[id]~=n then self:Message("Reagents changed; refresh estimates.");return end end
+        for id,n in pairs(normalized.req) do if not step.req or step.req[id]~=n then self:Message("Reagents changed; refresh estimates.");return end end
         entries[#entries+1]={recipe=r,qty=step.crafts}
     end
     local ok,why=Q.AddBatch(entries)

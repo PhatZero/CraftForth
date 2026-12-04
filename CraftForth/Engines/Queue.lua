@@ -73,8 +73,10 @@ function Q.Import(plan,pid,replace)
         if r.professionID~=pid or not stepOK(r) or not int(r.from) or not int(r.to) or (not r.preparation and r.to<=r.from) then return nil,"Invalid leveling recipe data." end
         steps[#steps+1]=r
     end
-    q.mode="leveling";q.steps=steps;q.inflight=nil;q.target=plan.target;q.reached=plan.reached;q.origin=plan.start;q.pid=pid
-    q.strategy=plan.mode;q.planStatus=plan.status;q.block=nil;q.history={};q.received={};q.spend=0
+    local continuing=q.mode=="leveling" and q.pid==pid and q.target==plan.target
+    if not continuing then q.history={};q.received={};q.spend=0;q.origin=plan.start end
+    q.mode="leveling";q.steps=steps;q.inflight=nil;q.target=plan.target;q.reached=plan.reached;q.origin=q.origin or plan.start;q.pid=pid
+    q.strategy=plan.mode;q.planStatus=plan.status;q.block=nil
     Q.Sync();return true
 end
 function Q.Clear()
@@ -146,8 +148,11 @@ function Q.CraftNext(enabled)
     local q=Q.State();local s=q and q.steps[1]
     if not s or Q.pending or q.inflight then return nil,"No ready queue step or a craft is pending; review any unconfirmed cast." end
     if q.block or s.remaining<=0 then return nil,q.block or "Waiting for confirmed skill." end
-    local r,why=Q.CheckRecipe(s)
-    if not r then return nil,why end
+    local r,ctx=Q.CheckRecipe(s)
+    if not r then return nil,ctx end
+    if q.mode=="leveling" and not s.preparation and ctx.skill>=s.to then
+        Q.ReconcileSkill(s.professionID,ctx.skill);return nil,"Skill already reached; queue advanced. Review next step."
+    end
     if s.nativeOnly or r.recipeType~=1 then return nil,"Use native UI for this recipe; matching cast events or manual confirmation track it." end
     if not Q.eventReady then return nil,"Cast tracking event unavailable; use native UI." end
     -- Only one requested craft per hardware click. No timer or event sends a cast.
@@ -174,6 +179,7 @@ function Q.Event(event,unit,guid,spell)
     if type(issecretvalue)=="function" and (issecretvalue(unit) or issecretvalue(guid) or issecretvalue(spell)) then return end
     if unit~="player" or type(guid)~="string" or guid=="" or not pos(spell) then return end
     local q=Q.State();local s=q and q.steps[1]
+    if not q then return end
     if event=="UNIT_SPELLCAST_SUCCEEDED" then
         if Q.seen and Q.seen[guid] then return end
         if Q.pending and Q.pending.id==spell and (not Q.pending.guid or Q.pending.guid==guid) then

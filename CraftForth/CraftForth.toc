@@ -21,9 +21,11 @@ Data/Generated/Meta.lua
 Data/Catalog.lua
 Engines/Inventory.lua
 Engines/Pricing.lua
+Engines/Leveling.lua
 UI/CraftingModel.lua
 UI/Window.lua
 UI/Minimap.lua
 UI/Materials.lua
 UI/Market.lua
+UI/Leveling.lua
 Core/Bootstrap.lua

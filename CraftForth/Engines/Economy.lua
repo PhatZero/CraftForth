@@ -43,11 +43,22 @@ function E.Tradable(id)
 end
 function E.Deposit(id,qty,duration)
     if not pos(id) or not pos(qty) or not pos(duration) or duration>3 or not P.open then return nil end
-    local status=A.Call(C_AuctionHouse,"GetItemCommodityStatus",id)
-    local commodity=Enum and Enum.ItemCommodityStatus and Enum.ItemCommodityStatus.Commodity
-    if commodity==nil or status~=commodity then return nil end
-    local d=A.Call(C_AuctionHouse,"CalculateCommodityDeposit",id,duration,qty)
-    if int(d) then return d end
+    -- Commodity status takes an ItemLocation, not an item ID. Use an actual bag item.
+    local bags=A.Bags()
+    if not bags or not ItemLocation or type(ItemLocation.CreateFromBagAndSlot)~="function" then return nil end
+    for _,r in ipairs(bags.items or {}) do
+        if r.itemID==id then
+            local ok,loc=pcall(ItemLocation.CreateFromBagAndSlot,ItemLocation,r.bag,r.slot)
+            if ok and loc then
+                local status=A.Call(C_AuctionHouse,"GetItemCommodityStatus",loc)
+                local e=Enum and Enum.ItemCommodityStatus
+                local d
+                if e and e.Commodity~=nil and status==e.Commodity then d=A.Call(C_AuctionHouse,"CalculateCommodityDeposit",id,duration,qty)
+                elseif e and e.Item~=nil and status==e.Item and qty<=r.count then d=A.Call(C_AuctionHouse,"CalculateItemDeposit",loc,duration,qty) end
+                if int(d) then return d end
+            end
+        end
+    end
 end
 function E.Sale(id,qty,opts)
     opts=opts or {};if not pos(qty) then return nil end
@@ -133,7 +144,7 @@ function E.Procure(recipe,qty,stock,producers,opts)
                 if crafts<=1000 then
                     local candidate=copy(s)
                     for _,mat in ipairs(keys(r.req)) do candidate=need(candidate,mat,r.req[mat]*crafts,depth+1) end
-                    candidate.steps[#candidate.steps+1]={id=r.id,pid=r.pid,name=r.name,crafts=crafts}
+                    candidate.steps[#candidate.steps+1]={id=r.id,pid=r.pid,name=r.name,crafts=crafts,req=copy(r.req),output=r.output,amount=r.amount}
                     add(candidate.made,id,crafts*r.amount-n)
                     if better(candidate,best) then best=candidate end
                 end
@@ -143,7 +154,7 @@ function E.Procure(recipe,qty,stock,producers,opts)
     end
     local s=root
     for _,id in ipairs(keys(recipe.req)) do s=need(s,id,recipe.req[id]*qty,0) end
-    s.steps[#s.steps+1]={id=recipe.id,pid=recipe.pid,name=recipe.name,crafts=qty}
+    s.steps[#s.steps+1]={id=recipe.id,pid=recipe.pid,name=recipe.name,crafts=qty,req=copy(recipe.req),output=recipe.output,amount=recipe.amount}
     s.cashKnown=s.unknown==0;s.valueKnown=s.cashKnown and s.unknownOwned==0
     s.value=s.valueKnown and math.ceil(s.cash+s.owned) or nil
     if not s.cashKnown then s.knownCash=s.cash;s.cash=nil end
@@ -160,7 +171,9 @@ function E.Evaluate(r,qty,stock,producers,opts)
     local revenue=sale.vendor
     if sale.auction~=nil and (revenue==nil or sale.auction>revenue) then revenue=sale.auction end
     local profit=revenue~=nil and make.value~=nil and revenue-make.value or nil
-    return {recipe=r,qty=qty,output=r.amount*qty,direct=direct,plan=make,sale=sale,revenue=revenue,profit=profit,
+    local breakeven
+    if make.value~=nil and sale.loss~=nil and sale.cut<100 then breakeven=math.ceil((make.value+sale.loss)*100/(100-sale.cut)/(r.amount*qty)) end
+    return {recipe=r,qty=qty,output=r.amount*qty,breakEven=breakeven,upfront=make.cash~=nil and sale.deposit~=nil and make.cash+sale.deposit or nil,direct=direct,plan=make,sale=sale,revenue=revenue,profit=profit,
         cashGain=revenue~=nil and make.cash~=nil and revenue-make.cash or nil,
         roi=profit and make.value>0 and profit/make.value*100 or nil,margin=profit and revenue>0 and profit/revenue*100 or nil,
         conditional=r.cached or make.conditional or sale.conditional or (sale.vendorSource=="reference" and sale.preferred~="Auction" and sale.preferred~="Auction estimate")}

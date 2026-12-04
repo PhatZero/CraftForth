@@ -106,6 +106,13 @@ function L.Solve(input,yieldWork)
     local width=math.max(1,math.min(16,input.width or 8));local limit=input.limit or 100000
     local goal=input.future and target or math.min(target,cap)
     local recipes=input.recipes or {}
+    local producers,reqIDs={},{}
+    for _,r in ipairs(recipes) do
+        reqIDs[r.id]=keys(r.req)
+        if r.output and pos(r.amount) and not r.conditional and not r.nativeOnly then
+            producers[r.output]=producers[r.output] or {};producers[r.output][#producers[r.output]+1]=r
+        end
+    end
     local qcache,vcache,rcache={}, {}, {}
     local function quote(id,n)
         local k=id..":"..n
@@ -153,18 +160,53 @@ function L.Solve(input,yieldWork)
             s.missing[id]=get(s.missing,id)+n;s.unknown=s.unknown+n;s.units=s.units+n
         end
     end
+    -- Make versus buy for already-gray, verified same-profession component recipes.
+    -- Producing a still-skill-bearing component belongs in the main search instead.
+    local function acquire(s,id,n,skill,visiting,depth,budget)
+        local direct=clone(s);consume(direct,id,n)
+        local best,bestSteps=direct,{}
+        local shortage=n-get(s.made,id)-get(s.extra,id)-get(s.owned,id)
+        if shortage<=0 or depth>=3 or visiting[id] or budget.left<=0 or input.makeIntermediates==false then return best,bestSteps end
+        visiting[id]=true
+        local considered=0
+        for _,producer in ipairs(producers[id] or {}) do
+            if skill>=producer.gray and budget.left>0 and considered<3 then
+                considered=considered+1;budget.left=budget.left-1
+                local made=clone(s);local steps={};local count=math.ceil(shortage/producer.amount)
+                if count<=200 then
+                    for _,mat in ipairs(reqIDs[producer.id]) do
+                        local sub
+                        made,sub=acquire(made,mat,producer.req[mat]*count,skill,visiting,depth+1,budget)
+                        for _,step in ipairs(sub) do steps[#steps+1]=step end
+                    end
+                    inc(made.made,id,producer.amount*count);made.credit=made.credit+resale(id)*producer.amount*count;made.crafts=made.crafts+count
+                    consume(made,id,n)
+                    steps[#steps+1]={id=producer.id,name=producer.name,professionID=producer.professionID,from=skill,to=skill,crafts=count,color="gray",output=id,quantity=producer.amount*count,tools=producer.tools,station=producer.station,preparation=true}
+                    if less(made,best,mode) then best,bestSteps=made,steps end
+                end
+            end
+        end
+        visiting[id]=nil;return best,bestSteps
+    end
     local frontier={root};local reached=start;local work=0;local stopped
     for skill=start,goal-1 do
         local nexts,signatures={},{}
+        local eligible={}
+        for _,r in ipairs(recipes) do
+            local c=color(r,skill);local n=L.Crafts(c,buffer,r,skill)
+            if n and (not r.learnAt or skill>=r.learnAt) and (mode~="Guaranteed" or c=="orange") and (not input.orangeOnly or c=="orange") then eligible[#eligible+1]={r=r,c=c,n=n} end
+        end
         for _,s in ipairs(frontier) do
-            for _,r in ipairs(recipes) do
-                local c=color(r,skill)
-                local n=L.Crafts(c,buffer,r,skill)
-                if n and (not r.learnAt or skill>=r.learnAt) and (mode~="Guaranteed" or c=="orange") and (not input.orangeOnly or c=="orange") then
+            for _,choice in ipairs(eligible) do
+                local r,c,n=choice.r,choice.c,choice.n
+                do
                     work=work+1
                     if work>limit then stopped="search_budget";break end
-                    local z=clone(s)
-                    for _,id in ipairs(keys(r.req)) do consume(z,id,r.req[id]*n) end
+                    local z=clone(s);local prep={};local budget={left=10}
+                    for _,id in ipairs(reqIDs[r.id]) do
+                        local sub;z,sub=acquire(z,id,r.req[id]*n,skill,{},0,budget)
+                        for _,step in ipairs(sub) do prep[#prep+1]=step end
+                    end
                     if r.output and r.amount>0 then
                         inc(z.made,r.output,r.amount*n)
                         z.credit=z.credit+resale(r.output)*r.amount*n
@@ -173,7 +215,7 @@ function L.Solve(input,yieldWork)
                     if learn then z.trained[r.id]=true;z.trainingCount=z.trainingCount+1 end
                     z.crafts=z.crafts+n
                     if c~="orange" then z.estimated=z.estimated+1 end
-                    z.parent=s;z.step={id=r.id,name=r.name,professionID=r.professionID,from=skill,to=skill+1,crafts=n,color=c,output=r.output,quantity=r.amount*n,tools=r.tools,station=r.station,learn=learn,conditional=r.conditional,nativeOnly=r.nativeOnly}
+                    z.parent=s;z.step={id=r.id,name=r.name,professionID=r.professionID,from=skill,to=skill+1,crafts=n,color=c,output=r.output,quantity=r.amount*n,tools=r.tools,station=r.station,learn=learn,conditional=r.conditional,nativeOnly=r.nativeOnly,prep=prep}
                     local key=sig(z)
                     local existing=signatures[key]
                     if not existing or less(z,existing,mode) then
@@ -195,11 +237,16 @@ function L.Solve(input,yieldWork)
     local raw={};local p=best
     while p and p.step do raw[#raw+1]=p.step;p=p.parent end
     local steps={}
-    for i=#raw,1,-1 do
-        local s=raw[i];local last=steps[#steps]
-        if last and last.id==s.id and last.color==s.color and last.to==s.from and not s.learn and not (input.future and s.from>=cap and (s.from==cap or s.from==75 or s.from==150 or s.from==225)) then
+    local function append(s)
+        local last=steps[#steps]
+        if last and last.id==s.id and last.color==s.color and last.to==s.from and not s.learn and not s.preparation and not last.preparation and not (input.future and s.from>=cap and (s.from==cap or s.from==75 or s.from==150 or s.from==225)) then
             last.to=s.to;last.crafts=last.crafts+s.crafts;last.quantity=last.quantity+s.quantity
-        else steps[#steps+1]=copy(s) end
+        else local step=copy(s);step.prep=nil;steps[#steps+1]=step end
+    end
+    for i=#raw,1,-1 do
+        local s=raw[i]
+        for _,prep in ipairs(s.prep or {}) do append(prep) end
+        append(s)
     end
     local used={}
     for id,n in pairs(input.stock) do local v=n-get(best.owned,id);if v>0 then used[id]=v end end
@@ -209,7 +256,7 @@ function L.Solve(input,yieldWork)
     local reason=stopped
     if reached==goal and target>cap and not input.future then reason="training_required" end
     local training=best.trainingCount>0 or reached>cap
-    local status=reached==target and ((best.unknown>0 or training or best.lowConfidence>0 or best.estimated>0) and "conditional" or "complete") or "partial"
+    local status=reached==target and ((best.unknown>0 or training or best.lowConfidence>0 or best.estimated>0 or best.ownedUnknown>0) and "conditional" or "complete") or "partial"
     return {start=start,target=target,cap=cap,reached=reached,mode=mode,status=status,reason=reason,steps=steps,crafts=best.crafts,
         cash=best.unknown==0 and best.cash or nil,knownCash=best.cash,ownedValue=best.ownedUnknown==0 and math.ceil(best.ownedCost) or nil,
         estimatedResale=best.credit,net=best.unknown==0 and best.ownedUnknown==0 and math.ceil(best.cash+best.ownedCost-best.credit) or nil,

@@ -11,7 +11,7 @@ local function prefs()
     if type(s.profit)~="table" then s.profit={qty=1,failed=0,duration=1,sort="Profit",filter="Profitable",alts=false,cashFirst=false} end
     return s.profit
 end
-local sorts={"Profit","ROI","Cash gain","Cash cost"}
+local sorts={"Profit","ROI","Margin","Cash gain","Cash cost"}
 local filters={"Profitable","All priced","Use bags","Unknown"}
 local function cycle(list,v) for i,x in ipairs(list) do if x==v then return list[i%#list+1] end end;return list[1] end
 function U:BuildProfit()
@@ -67,7 +67,7 @@ function U:ProfitGenerate()
     local s=prefs()
     local qty,failed=tonumber(self.profitQty:GetText()),tonumber(self.profitFailed:GetText())
     local deposit=tonumber(self.profitDeposit:GetText())
-    if not qty or qty<1 or qty>1000 or not failed or failed<0 or failed>100 or (self.profitDeposit:GetText()~="" and not deposit) then self.profitStatus:SetText("Enter crafts 1–1000 and expiries 0–100.");return end
+    if not qty or qty%1~=0 or qty<1 or qty>1000 or not failed or failed%1~=0 or failed<0 or failed>100 or (self.profitDeposit:GetText()~="" and (not deposit or deposit<0 or deposit%1~=0)) then self.profitJob=nil;self.profitResults={};self.profitSelected=nil;self.profitDirty=true;self.profitStatus:SetText("Enter crafts 1–1000, expiries 0–100 and nonnegative deposit.");self:RenderProfit();return end
     s.qty=qty;s.failed=failed;s.deposit=deposit
     self.profitJob=nil;self.profitResults={};self.profitSelected=nil;self.profitOffset=0;self.profitDirty=false
     local current,producers,candidates={}, {}, {}
@@ -153,26 +153,27 @@ function U:RenderProfit()
         local r=rows[self.profitOffset+i];b.row=r
         if r then
             b.name:SetText(r.recipe.name..(r.recipe.cached and (" ["..tostring(r.recipe.owner or "cached").."]") or "")..(r.conditional and " *" or ""))
-            b.value:SetText(money(r.profit))
-            if r.profit and r.profit>0 then b.value:SetTextColor(.5,.85,.55) elseif r.profit and r.profit<0 then b.value:SetTextColor(1,.45,.45) else b.value:SetTextColor(.8,.8,.8) end
+            local metric=s.sort=="ROI" and percent(r.roi) or s.sort=="Margin" and percent(r.margin) or s.sort=="Cash gain" and money(r.cashGain) or s.sort=="Cash cost" and money(r.plan.cash) or money(r.profit)
+            b.value:SetText(metric)
+            if s.sort=="Cash cost" then b.value:SetTextColor(.8,.8,.8) elseif r.profit and r.profit>0 then b.value:SetTextColor(.5,.85,.55) elseif r.profit and r.profit<0 then b.value:SetTextColor(1,.45,.45) else b.value:SetTextColor(.8,.8,.8) end
         end
         b.bg:SetShown(r~=nil and r==selected);b:SetShown(r~=nil)
     end
     for i=n+1,#self.profitRows do self.profitRows[i]:Hide() end
-    self.profitPage:SetText(#rows.." results | * conditional")
+    self.profitPage:SetText(#rows.." results | "..s.sort.." | * conditional")
     local lines={}
     self.profitQueue:SetEnabled(selected~=nil and not selected.recipe.cached and not self.profitJob and not self.profitDirty)
     if selected then
         local r=selected;local sale=r.sale;local plan=r.plan
         lines[#lines+1]=r.recipe.name.." x "..r.qty.." | Minimum output "..r.output
-        if r.recipe.cached then lines[#lines+1]="Cached observation ("..tostring(r.recipe.owner or "?").."); log in/open profession to verify. No alt stock assumed." end
+        if r.recipe.cached then lines[#lines+1]="Cached observation ("..tostring(r.recipe.owner or "?").."): "..I.Freshness({observedAt=r.recipe.observed},false,A.Call(_G,"GetServerTime")).."; verify on character. No alt stock assumed." end
         if r.stockUnknown then lines[#lines+1]="Bag inventory unavailable; cash estimate assumes buying all inputs." end
         lines[#lines+1]="Cash cost: "..money(plan.cash).." | Economic cost: "..money(plan.value).." | Buy-only cost: "..money(r.direct.value)
         lines[#lines+1]="Vendor proceeds: "..money(sale.vendor).." ("..tostring(sale.vendorSource or "unknown")..") | AH net: "..money(sale.auction)
         lines[#lines+1]="Gross AH: "..money(sale.gross).." | Cut: "..sale.cut.."% | Posting deposit: "..money(sale.deposit).." | Lost deposit scenario: "..money(sale.loss)
         lines[#lines+1]="Preferred priced sale: "..tostring(sale.preferred or "Unknown").." | Profit: "..money(r.profit).." | Cash gain: "..money(r.cashGain)
         lines[#lines+1]="ROI: "..percent(r.roi).." | Margin: "..percent(r.margin).." | Break-even ask/unit: "..money(r.breakEven)
-        lines[#lines+1]="Initial materials + posting deposit: "..money(r.upfront)
+        lines[#lines+1]= "Initial capital (chosen sale channel): "..money(r.upfront)
         if sale.ask then lines[#lines+1]="Ask source: "..sale.ask.source.." / "..sale.ask.freshness.." | Listed units: "..tostring(sale.ask.quantity or "?").." | Listings: "..tostring(sale.ask.listings or "?") end
         local supply=E.Supply(r.recipe.output)
         if supply then lines[#lines+1]="Supply change: "..supply.change.." units since prior scan (not sales volume)." end
@@ -191,6 +192,8 @@ function U:ProfitQueue()
     local row=self.profitSelected
     if not row or row.recipe.cached or self.profitJob or self.profitDirty or self.scan or self.delay then return end
     local ctx=A.ProfessionContext()
+    local fp=table.concat({I.revision,P.revision,self.liveRevision or 0,tostring(self.session),tostring(ctx and ctx.id)},":")
+    if fp~=self.profitFingerprint then self:Message("Prices or stock changed; refresh estimates.");self:ProfitGenerate();return end
     if not own(ctx) or not self.session or ctx.id~=row.recipe.pid then self:Message("Open the current recipe profession.");return end
     local entries={}
     for _,step in ipairs(row.plan.steps) do

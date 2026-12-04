@@ -28,7 +28,8 @@ function U:BuildProfit()
     local fl=label(p);fl:SetPoint("BOTTOMLEFT",failed,"TOPLEFT",0,0);fl:SetText("Expiries")
     local dep=edit(p,85,10);dep:SetPoint("LEFT",failed,"RIGHT",8,0);dep:SetText(s.deposit and tostring(s.deposit) or "");self.profitDeposit=dep
     local dl=label(p);dl:SetPoint("BOTTOMLEFT",dep,"TOPLEFT",0,0);dl:SetText("Deposit copper")
-    local duration=button(p,"Duration "..tostring(s.duration or 1),93,function(b) s.duration=(s.duration or 1)%3+1;b:SetText("Duration "..s.duration);self:ProfitGenerate() end);duration:SetPoint("LEFT",dep,"RIGHT",6,0)
+    local durations={"2h","8h","24h"}
+    local duration=button(p,"Duration "..(durations[s.duration or 1] or "?"),93,function(b) s.duration=(s.duration or 1)%3+1;b:SetText("Duration "..durations[s.duration]);self:ProfitGenerate() end);duration:SetPoint("LEFT",dep,"RIGHT",6,0)
     local gen=button(p,"Refresh",80,function() self:ProfitGenerate() end);gen:SetPoint("LEFT",duration,"RIGHT",6,0)
     local filter=button(p,s.filter or "Profitable",105,function(b) s.filter=cycle(filters,s.filter);b:SetText(s.filter);self.profitOffset=0;self:RenderProfit() end);filter:SetPoint("TOPLEFT",12,-84)
     local sort=button(p,s.sort or "Profit",90,function(b) s.sort=cycle(sorts,s.sort);b:SetText(s.sort);self:RenderProfit() end);sort:SetPoint("LEFT",filter,"RIGHT",5,0)
@@ -98,7 +99,7 @@ function U:ProfitGenerate()
     end
     table.sort(candidates,function(a,b) if a.cached~=b.cached then return not a.cached end;if a.id~=b.id then return a.id<b.id end;return tostring(a.owner or "")<tostring(b.owner or "") end)
     local free=I.UnlockedCounts();free=free and I.AvailableCounts(free)
-    local opts={allowAuctionator=ns.db.settings.auctionatorFallback==true,failed=failed,deposit=deposit,duration=s.duration or 1,cashFirst=s.cashFirst==true}
+    local opts={allowAuctionator=ns.db.settings.auctionatorFallback==true,failed=failed,deposit=deposit,duration=s.duration or 1,cashFirst=s.cashFirst==true,bags=P.open and (A.Bags() or {items={}}) or nil}
     self.profitFingerprint=table.concat({I.revision,P.revision,self.liveRevision or 0,tostring(self.session),tostring(ctx and ctx.id)},":")
     self.profitJob={candidates=candidates,producers=producers,index=1,free=free,opts=opts,qty=qty}
     self.profitStatus:SetText("Calculating "..#candidates.." estimates. Deposit override applies per batch. Sales are not guaranteed.")
@@ -118,7 +119,9 @@ function U:ProfitTick(elapsed)
     if not j then return end
     for i=j.index,math.min(j.index+2,#j.candidates) do
         local r=j.candidates[i]
-        local row=E.Evaluate(r,j.qty,r.cached and {} or j.free or {},r.cached and {} or j.producers,j.opts)
+        local opts=j.opts
+        if r.cached then opts={};for k,v in pairs(j.opts) do opts[k]=v end;opts.bags={items={}} end
+        local row=E.Evaluate(r,j.qty,r.cached and {} or j.free or {},r.cached and {} or j.producers,opts)
         if row then row.stockUnknown=not r.cached and j.free==nil;if row.stockUnknown then row.conditional=true end;self.profitResults[#self.profitResults+1]=row end
     end
     j.index=j.index+3
@@ -170,7 +173,7 @@ function U:RenderProfit()
         if r.stockUnknown then lines[#lines+1]="Bag inventory unavailable; cash estimate assumes buying all inputs." end
         lines[#lines+1]="Cash cost: "..money(plan.cash).." | Economic cost: "..money(plan.value).." | Buy-only cost: "..money(r.direct.value)
         lines[#lines+1]="Vendor proceeds: "..money(sale.vendor).." ("..tostring(sale.vendorSource or "unknown")..") | AH net: "..money(sale.auction)
-        lines[#lines+1]="Gross AH: "..money(sale.gross).." | Cut: "..sale.cut.."% | Posting deposit: "..money(sale.deposit).." | Lost deposit scenario: "..money(sale.loss)
+        lines[#lines+1]="Gross AH: "..money(sale.gross).." | Cut: "..sale.cut.."% | Posting deposit: "..money(sale.deposit).." ("..tostring(sale.depositSource or "unknown")..") | Lost deposit scenario: "..money(sale.loss)
         lines[#lines+1]="Preferred priced sale: "..tostring(sale.preferred or "Unknown").." | Profit: "..money(r.profit).." | Cash gain: "..money(r.cashGain)
         lines[#lines+1]="ROI: "..percent(r.roi).." | Margin: "..percent(r.margin).." | Break-even ask/unit: "..money(r.breakEven)
         lines[#lines+1]= "Initial capital (chosen sale channel): "..money(r.upfront)

@@ -5,7 +5,7 @@
 Standalone profession interface replacement for World of Warcraft: Forever. Target interface 16001, pending client validation.
 
 ## Status
-**1.0a1 — local alpha QA candidate.** All planned major modules are integrated. Automated tests are synthetic and do not certify in-game behavior. No public distribution until user QA approval.
+**1.0a2 — local alpha QA candidate.** All planned major modules are integrated. Automated tests are synthetic and do not certify in-game behavior. No public distribution until user QA approval. Native profession window replacement is enabled by default; Default UI or /cf native restores it. Standard direct crafting defaults on for new settings, still guarded.
 
 ## Goals
 - Replace the default crafting interface with a searchable recipe browser and crafting queue.

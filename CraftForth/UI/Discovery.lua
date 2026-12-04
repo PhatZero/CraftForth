@@ -86,12 +86,16 @@ function U:RefreshDiscovery()
             local actions={}
             if st then
                 lines[#lines+1]="Source hints: "..(#(st.sourceHints or {})>0 and table.concat(st.sourceHints,", ") or "Unknown")
+                local campSource=D.CampSources[r.name]
+                if campSource then lines[#lines+1]="Camp blueprint source hint: "..campSource end
                 lines[#lines+1]="Required learning skill hint: "..tostring(st.learnSkillHint or "?")
                 for _,item in ipairs(st.teachingItems or {}) do
                     local id=item.itemID
                     if id then
                         local quote=P.Quote(id,1,{allowAuctionator=ns.db.settings.auctionatorFallback==true})
                         lines[#lines+1]="Teaching item: "..M.ItemName(id).." | "..money(quote and quote.cost).."; vendor/drop/quest location unverified."
+                        local vendor=P.Vendor(id,1)
+                        if vendor then lines[#lines+1]="Observed merchant: "..tostring(vendor.merchant).." | "..money(vendor.cost) end
                         if not actions.id then actions={kind="shop",id=id} end
                     end
                 end
@@ -121,6 +125,7 @@ function U:RefreshDiscovery()
         self.discoveryStatus:SetText("Camp Benefits: "..(camp and (math.floor(camp/60).."m "..(camp%60).."s") or "Not observed").." | Welcoming Campfire: "..(rest and (rest.."s") or "Not observed").." | Held fixture cooldowns shown when available.")
         for _,r in ipairs(E.Camp(self)) do
             local lines={r.name.." | "..D.Names[r.pid].." | Skill "..r.skill.." (reference)",r.benefit or "Advanced fixture: inspect in-game tooltip.", "Learning status: "..r.status.." | Current skill: "..tostring(r.rank or "?"),"Bag count: "..tostring(r.held or "?").." | Missing-material estimate: "..money(r.cash)}
+            if r.acquisition then lines[#lines+1]="Acquisition hint: "..r.acquisition.." (guide reference; verify)" end
             if r.cooldown~=nil then lines[#lines+1]="Held item cooldown: "..r.cooldown.." seconds (live API; not camp lifetime)" end
             if r.recipe then lines[#lines+1]="Catalog recipe: "..r.recipe.name else lines[#lines+1]="No unique catalog match; open native profession to inspect." end
             if r.req then local missing=I.Missing(r.req);for _,id in ipairs(sorted(r.req)) do local m=missing and missing[id];lines[#lines+1]=M.ItemName(id).." × "..r.req[id].." | Missing "..tostring(m and m.missing or "?").." ("..r.source..")" end end

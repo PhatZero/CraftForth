@@ -56,7 +56,7 @@ for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a2" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a3" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle
@@ -92,6 +92,26 @@ U.frame:Hide();assert(not U.session and not ProfessionsFrame:IsShown() and Profe
 ProfessionsFrame:Show();ns.API.ProfessionContext=function() return {id=171,skill=50,maxSkill=75,linked=true} end
 ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW");U:NativeTick();assert(not U.frame:IsShown() and ProfessionsFrame:GetAlpha()==.9)
 ns.API.ProfessionContext=originalContext
+-- Reproduce 0/0 child rank and a valid learned recipe on a child skill line.
+local owner=197
+C_TradeSkillUI={GetBaseProfessionInfo=function() return {professionID=owner,skillLevel=150,maxSkillLevel=225} end,
+GetChildProfessionInfo=function() return {professionID=owner+10000,skillLevel=0,maxSkillLevel=0} end,
+IsTradeSkillLinked=function() return false end,IsTradeSkillGuild=function() return false end,IsNPCCrafting=function() return false end,
+GetAllRecipeIDs=function() local t={};for i=1,60 do t[i]=990000+i end;return t end,
+GetFilteredRecipeIDs=function() return {990001,990002} end,
+GetRecipeInfo=function(id) return {name="Test "..id,learned=id<=990002} end,
+GetProfessionInfoByRecipeID=function(id) if id==990001 then return {professionID=owner+10000,parentProfessionID=owner} elseif id==990002 then return nil else return {professionID=333} end end,
+IsRecipeProfessionLearned=function() return true end}
+for _,pid in ipairs({197,171,164,185}) do
+    owner=pid;ProfessionsFrame:Show();ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_SHOW")
+    assert(U.filter=="Learned" and U.scan and U.context.skill==150)
+    local scan=U.scan;U:ScanTick();ns.API.frame.scripts.OnEvent(ns.API.frame,"TRADE_SKILL_LIST_UPDATE");U:BeginScan();assert(U.scan==scan)
+    while U.scan do U:ScanTick() end
+    assert(#U.rows==2 and U.live[990001].learned and U.live[990002].professionID==pid and not U.live[990003])
+    assert(U.rank==150 and U.scanReport:find("2 learned",1,true))
+    U:Close()
+end
+C_TradeSkillUI=nil
 local before=#ns.errors
 table.insert(ns.API.listeners,function() error("synthetic diagnostic") end)
 ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_LOGIN");assert(#ns.errors==before+1)

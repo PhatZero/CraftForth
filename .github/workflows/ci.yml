@@ -29,6 +29,8 @@ jobs:
         run: lua5.1 tests/inventory.lua
       - name: Test auction pricing and market isolation
         run: lua5.1 tests/pricing.lua
+      - name: Test full-route leveling optimization
+        run: lua5.1 tests/leveling.lua
       - name: Package development build
         run: python3 scripts/package.py
       - uses: actions/upload-artifact@v4

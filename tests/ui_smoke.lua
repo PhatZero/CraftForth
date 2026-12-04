@@ -35,7 +35,7 @@ function Methods:SetText(v) assert(type(v)=="string" or type(v)=="number","bad t
 function Methods:GetText() return self.text end
 function Methods:SetEnabled(v) self.enabled=not not v end
 function Methods:SetTexture() return true end
-for _,name in ipairs({"RegisterEvent","UnregisterEvent","SetPoint","ClearAllPoints","SetAllPoints","SetJustifyH","SetJustifyV","SetWordWrap","SetTextColor","SetColorTexture","SetBackdrop","SetBackdropBorderColor","SetClampedToScreen","SetMovable","SetResizable","SetResizeBounds","SetMinResize","EnableMouseWheel","RegisterForDrag","RegisterForClicks","SetFrameLevel","SetTexCoord","SetAutoFocus","SetMaxLetters","SetNumeric","ClearFocus","SetMinMaxValues","SetValue","SetStatusBarTexture","SetStatusBarColor","SetScrollChild","StartMoving","StartSizing","StopMovingOrSizing"}) do Methods[name]=function() end end
+for _,name in ipairs({"RegisterEvent","UnregisterEvent","SetPoint","ClearAllPoints","SetAllPoints","SetJustifyH","SetJustifyV","SetWordWrap","SetTextColor","SetColorTexture","SetBackdrop","SetBackdropBorderColor","SetClampedToScreen","SetMovable","SetResizable","SetResizeBounds","SetMinResize","EnableMouseWheel","RegisterForDrag","RegisterForClicks","SetFrameLevel","SetTexCoord","SetAutoFocus","SetMaxLetters","SetNumeric","ClearFocus","SetMinMaxValues","SetValue","SetStatusBarTexture","SetStatusBarColor","SetScrollChild","SetNormalFontObject","SetDisabledFontObject","StartMoving","StartSizing","StopMovingOrSizing"}) do Methods[name]=function() end end
 UIParent=new();Minimap=new(UIParent);WorldMapFrame=new(UIParent);WorldMapFrame:Hide()
 SlashCmdList={};UISpecialFrames={};CraftForthDB=nil
 GetBuildInfo=function() return "1.60.1","70888","",16001 end
@@ -50,17 +50,18 @@ InCombatLockdown=function() return combat end
 IsLoggedIn=function() return true end
 NUM_BAG_SLOTS=0
 C_Container={GetContainerNumSlots=function() return 0 end,GetContainerItemInfo=function() end}
-C_SkillInfo={GetSkillLineInfoByID=function(id) return {skillID=id,name="Profession",rank=50,maxRank=75} end,GetNumSkillLines=function() return 0 end}
+C_SkillInfo={GetSkillLineInfoByID=function(id) if id==171 or id==197 then return {skillID=id,name="Profession",rank=50,maxRank=75} end end,GetNumSkillLines=function() return 0 end}
 local ns={}
 for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a3" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a4" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle
 assert(U.frame:IsShown())
+assert(U.profButtons[171]:IsShown() and U.profButtons[197]:IsShown() and not U.profButtons[164]:IsShown())
 U.filter="All";U:RefreshList();assert(#U.rows>0 and U.row)
 local paths={{"materials","materials"},{"market","marketPanel"},{"leveling","levelPanel"},{"queue","queuePanel"},{"shopping","queuePanel"},{"profit","profitPanel"},{"collection","discoveryPanel"},{"gathering","discoveryPanel"},{"camping","discoveryPanel"},{"perks","discoveryPanel"}}
 for _,p in ipairs(paths) do
@@ -99,7 +100,8 @@ GetChildProfessionInfo=function() return {professionID=owner+10000,skillLevel=0,
 IsTradeSkillLinked=function() return false end,IsTradeSkillGuild=function() return false end,IsNPCCrafting=function() return false end,
 GetAllRecipeIDs=function() local t={};for i=1,60 do t[i]=990000+i end;return t end,
 GetFilteredRecipeIDs=function() return {990001,990002} end,
-GetRecipeInfo=function(id) return {name="Test "..id,learned=id<=990002} end,
+GetRecipeInfo=function(id) return {name="Test "..id,learned=id<=990002,categoryID=id==990001 and 11 or 12} end,
+GetCategoryInfo=function(id) return {name=id==11 and "Materials" or "Armor"} end,
 GetProfessionInfoByRecipeID=function(id) if id==990001 then return {professionID=owner+10000,parentProfessionID=owner} elseif id==990002 then return nil else return {professionID=333} end end,
 IsRecipeProfessionLearned=function() return true end}
 for _,pid in ipairs({197,171,164,185}) do
@@ -109,9 +111,12 @@ for _,pid in ipairs({197,171,164,185}) do
     while U.scan do U:ScanTick() end
     assert(#U.rows==2 and U.live[990001].learned and U.live[990002].professionID==pid and not U.live[990003])
     assert(U.rank==150 and U.scanReport:find("2 learned",1,true))
+    assert(#U.displayRows==4 and U.displayRows[1].header and U.displayRows[1].name=="Armor")
+    U.collapsed[U.displayRows[1].key]=true;U:RefreshList();assert(#U.displayRows==3 and #U.rows==2)
     U:Close()
 end
 C_TradeSkillUI=nil
+ProfessionsBookFrame=new(UIParent);ProfessionsBookFrame:Show();U:NativeTick();assert(not ProfessionsBookFrame:IsShown() and U.frame:IsShown())
 local before=#ns.errors
 table.insert(ns.API.listeners,function() error("synthetic diagnostic") end)
 ns.API.frame.scripts.OnEvent(ns.API.frame,"PLAYER_LOGIN");assert(#ns.errors==before+1)

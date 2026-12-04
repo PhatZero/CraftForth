@@ -24,3 +24,6 @@
 
 - Add six-mode full-route leveling optimizer, cumulative market-depth pricing, intermediate output reuse, conditional trainer hints, orange-only option and skill-up estimates.
 - Add Leveling screen with consolidated acquisition list, live recalculation and next-recipe navigation.
+
+- Add persistent manual and leveling queues, dependency-aware material reservations, live shopping deficits, acquisition tracking and explicit spend recording.
+- Add queue craft requests, matching cast tracking, skill-based advancement, manual confirmation and guarded recovery.

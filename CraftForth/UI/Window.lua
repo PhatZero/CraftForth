@@ -37,6 +37,7 @@ local function settings()
     if type(ns.db.settings.craftingUI)~="table" then ns.db.settings.craftingUI={} end
     local s=ns.db.settings.craftingUI
     if type(s.favorites)~="table" then s.favorites={} end
+    if s.customCraft==nil then s.customCraft=true end
     return s
 end
 local function finite(v,default,min,max)
@@ -236,7 +237,7 @@ function U:Details(row)
     local enabled=self.max>0 and settings().customCraft==true and (not InCombatLockdown or not InCombatLockdown())
     self.craft:SetEnabled(enabled);self.craftAll:SetEnabled(enabled)
     self.minus:SetEnabled(row~=nil and self.qty>1);self.plus:SetEnabled(self.qty<self.max);self.maxButton:SetEnabled(self.max>0)
-    self.qa:SetText(settings().customCraft and "QA crafting: ON" or "QA crafting: OFF")
+    self.qa:SetText(settings().customCraft and "Direct craft: ON" or "Direct craft: OFF")
 end
 function U:Craft(all)
     if not self.row or not self.session or self.scan or self.delay then return end
@@ -328,7 +329,7 @@ function U:Build()
     self.craftAll=button(right,"Craft All",90,25,function() self:Craft(true) end);self.craftAll:SetPoint("LEFT",self.craft,"RIGHT",5,0)
     self.qa=button(right,"QA crafting: OFF",145,22,function()
         s.customCraft=not s.customCraft;self:Details(self.row)
-        self:Message(s.customCraft and "Experimental direct crafting enabled. Use Default UI if blocked." or "Direct crafting disabled.")
+        self:Message(s.customCraft and "Direct crafting enabled. Use Default UI for unsupported recipes." or "Direct crafting disabled.")
     end);self.qa:SetPoint("BOTTOMLEFT",8,7)
     self.status=label(f,"GameFontHighlightSmall");self.status:SetPoint("BOTTOMLEFT",12,13);self.status:SetPoint("RIGHT",-30,0);self.status:SetWordWrap(false)
     local grip=CreateFrame("Button",nil,f);grip:SetSize(20,20);grip:SetPoint("BOTTOMRIGHT",-2,2)
@@ -427,6 +428,12 @@ function U:Start()
         if event=="PLAYER_LOGOUT" then self:RestoreNative();return end
         if event=="TRADE_SKILL_SHOW" then
             self.session=true;self.suppress=false
+            if self.HideDiscovery then self:HideDiscovery() end
+            if self.HideProfit then self:HideProfit() end
+            if self.HideQueue then self:HideQueue() end
+            if self.HideLeveling then self:HideLeveling() end
+            if self.HideMarket then self:HideMarket() end
+            if self.HideMaterials then self:HideMaterials() end
             if settings().autoOpen~=false then self:Show() end
             self.delay=.25
         elseif event=="TRADE_SKILL_CLOSE" then

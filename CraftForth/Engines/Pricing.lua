@@ -91,7 +91,7 @@ function P.Quote(id,qty,opts)
     if r and (age=="fresh" or age=="aging" or opts.allowStale==true) then
         local cost,units=P.Depth(r,qty)
         if not cost then return nil,units end
-        return {cost=cost,units=units,unitCopper=r.minimum,median=r.median,quantity=r.quantity,listings=r.listings,source="native",freshness=age,observedAt=m.observedAt,market=key,depthKnown=true}
+        return {cost=cost,units=units,unitCopper=r.minimum,median=r.median,quantity=r.quantity,listings=r.listings,source="native",freshness=age,outlier=r.minimum*3<r.median,observedAt=m.observedAt,market=key,depthKnown=true}
     end
     if opts.allowAuctionator==true and P.house=="faction" then
         local q=A.AuctionatorPrice(id)
@@ -184,7 +184,9 @@ function P.BeginScan(confirmedHouse)
 end
 function P.Results()
     local s=P.scan
-    if not s or s.phase~="waiting" or not P.open then return end
+    if not s or not P.open then return end
+    if s.phase=="reading" then P.Cancel("Another replicate update arrived; prior prices retained.");return end
+    if s.phase~="waiting" then return end
     local n=A.Call(C_AuctionHouse,"GetNumReplicateItems")
     if not pos(n) then P.Cancel("Empty or unavailable scan; previous prices preserved.");return end
     s.phase="reading";s.n=n;s.i=0;P.status="Reading "..n.." listings...";bump()

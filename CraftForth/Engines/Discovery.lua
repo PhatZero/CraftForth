@@ -2,6 +2,7 @@ local _,ns=...
 local D,C,I,A,P=ns.ProfessionReference,ns.Catalog,ns.Inventory,ns.API,ns.Pricing
 local E={}
 ns.Discovery=E
+local function safe(v) if type(issecretvalue)=="function" and issecretvalue(v) then return nil end;return v end
 local function int(n) return type(n)=="number" and n==n and n>=0 and n<math.huge and n%1==0 end
 local function own(c) return c and c.linked~=true and c.guild~=true and c.npc~=true and c.guildMember~=true end
 local function norm(s) return string.lower(tostring(s or "")):gsub("[^%w]","") end
@@ -44,7 +45,9 @@ function E.CurrentCollection(U,pid)
     local c=I.character
     local p=c and c.professions and c.professions[pid]
     local verified=E.Context(U,pid)
-    return E.Collection(pid,p and p.recipes,verified and U.live or nil,verified)
+    local live={}
+    if verified then for id,r in pairs(U.live or {}) do if A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",id)==true then live[id]=r end end end
+    return E.Collection(pid,p and p.recipes,live,verified)
 end
 function E.Specializations(pid)
     local out={}
@@ -92,6 +95,15 @@ function E.Camp(U)
         local skill=A.Skill(pid)
         local r=E.CampRecipe(pid,name)
         local live=r and E.Context(U,pid) and U.live[r.id]
+        if not live and E.Context(U,pid) then
+            local match
+            for _,candidate in pairs(U.live or {}) do
+                local n=norm(candidate.name);local wanted=norm(name)
+                if candidate.professionID==pid and (n==wanted or n==wanted.."kit") then if match then match=nil;break else match=candidate end end
+            end
+            live=match
+        end
+        if live and A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",live.id)~=true then live=nil end
         local ob=I.character and I.character.professions and I.character.professions[pid]
         ob=r and ob and ob.recipes and ob.recipes[r.id]
         local learned=live and live.learned
@@ -101,13 +113,13 @@ function E.Camp(U)
         if live and live.schematicComplete then req=I.Requirements(live.slots,1);source="live"
         elseif r and r.complete then req={};for _,m in ipairs(r.reagents or {}) do req[m.itemID]=(req[m.itemID] or 0)+m.quantity end;source="reference" end
         local cost=req and P.RecipeCost(req,free or {},{allowAuctionator=ns.db.settings.auctionatorFallback==true})
-        out[#out+1]={pid=pid,skill=rank,name=name,benefit=v[4],recipe=r,live=live,status=status,rank=skill and skill.rank,req=req,source=source,cash=free and cost and cost.cash or nil,held=r and r.outputItemID and I.BagCounts() and (I.BagCounts()[r.outputItemID] or 0)}
+        out[#out+1]={pid=pid,skill=rank,name=name,benefit=v[4],recipe=r,live=live,status=status,rank=skill and skill.rank,req=req,source=source,cash=free and cost and cost.cash or nil,held=(live and live.outputItemID or r and r.outputItemID) and I.BagCounts() and (I.BagCounts()[live and live.outputItemID or r.outputItemID] or 0)}
     end
     return out
 end
 function E.Currency()
-    local r=A.Call(C_CurrencyInfo,"GetCurrencyInfo",3402)
-    if type(r)=="table" and type(r.name)=="string" and norm(r.name)=="merchantsfavor" and int(r.quantity) then return r.quantity end
+    local r=safe(A.Call(C_CurrencyInfo,"GetCurrencyInfo",3402))
+    if type(r)=="table" and type(r.name)=="string" and norm(safe(r.name))=="merchantsfavor" and int(safe(r.quantity)) then return r.quantity end
 end
 function E.Legacy()
     local result={}
@@ -133,8 +145,15 @@ function E.Legacy()
     end
     return result
 end
+function E.CampAura(id)
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local aura=safe(A.Call(C_UnitAuras,"GetPlayerAuraBySpellID",id))
+    if type(aura)~="table" then return nil end
+    local expiry=safe(aura.expirationTime);local now=safe(A.Call(_G,"GetTime"))
+    if type(expiry)=="number" and type(now)=="number" and expiry>0 then return math.max(0,math.ceil(expiry-now)) end
+end
 function E.Cooldown(r)
     if not r or r.learned~=true then return nil end
-    local seconds=A.Call(C_TradeSkillUI,"GetRecipeCooldown",r.id)
+    local seconds=safe(A.Call(C_TradeSkillUI,"GetRecipeCooldown",r.id))
     if type(seconds)=="number" and seconds==seconds and seconds>=0 and seconds<math.huge then return seconds end
 end

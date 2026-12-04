@@ -57,6 +57,7 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    if self.HideProfit then self:HideProfit() end
     if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end
     if self.HideMarket then self:HideMarket() end
@@ -393,6 +394,7 @@ function U:Start()
         end
         if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
         if self.LevelingTick then self:LevelingTick(elapsed) end
+        if self.ProfitTick then self:ProfitTick(elapsed) end
         if self.queuePanel and self.queuePanel:IsShown() and (self.queueRevision~=ns.Queue.revision or self.queuePriceRevision~=ns.Pricing.revision) then self:RefreshQueue() end
     end)
     local function mapHook()

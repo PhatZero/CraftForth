@@ -9,3 +9,5 @@ Recursive procurement uses same-profession live verified producers, depth 3, up 
 References: https://github.com/Atraeau/WoW-Addons/blob/main/docs/api/Auction-Mail-Trade/C_AuctionHouse.md ; https://maxdps.com/forever/auction-house ; https://warcraftforever.games/guides/auction-house .
 
 Additional QA safeguards: one bag snapshot per profitability scan for deposit lookups; no live bag deposit assumptions for cached characters. Deposit provenance shown, and vendor-channel upfront cost excludes posting deposit. Margin is also a sortable metric. Fee rounding corroborated by https://maxdps.com/forever/auction-house . Duration selector uses 2h/8h/24h; verify the enum mapping in game. The addon does not hardcode deposit formulas or minimums because they can change.
+
+Follow-up: deposit lookup reuses one bag-item snapshot per ranking job; a zero vendor resale is treated as no priced vendor outlet. Selected sorting metric is shown in the ranking column. Queue import rejects a changed inventory/market/recipe fingerprint and refreshes the results first.

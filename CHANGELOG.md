@@ -1,3 +1,10 @@
+# 1.0a6 — Native UI fallback repair
+
+- Stop resizing or changing native profession frame strata; preserve attached addon layout.
+- Restore original native alpha and interactive child mouse states when handing back to Default UI; validate native crafting controls.
+- Honor Replace OFF during event and polling paths; add `/cf replace off` recovery command.
+- Fail open if protected controls cannot be safely concealed.
+
 # 1.0a5 — Crafting queue batches and clearer progress
 
 - Craft available quantity for the current step in one native batch request; retain Craft 1.

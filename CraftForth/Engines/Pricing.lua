@@ -120,7 +120,7 @@ end
 function P.Cut() return P.house=="neutral" and 15 or 5 end
 function P.Net(gross,cut,loss)
     if not int(gross) or not int(cut) or cut>100 or not int(loss or 0) then return nil end
-    return math.floor(gross*(100-cut)/100)-(loss or 0)
+    return gross-math.floor(gross*cut/100)-(loss or 0)
 end
 function P.RecipeCost(req,stock,opts)
     if type(req)~="table" then return nil,"invalid_requirements" end

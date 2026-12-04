@@ -35,6 +35,7 @@ function U:BuildMarket()
     p:Hide()
 end
 function U:ShowMarket()
+    if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end
     if not self.frame or not self.frame:IsShown() then return end
     if self.HideMaterials then self:HideMaterials() end

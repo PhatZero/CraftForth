@@ -57,6 +57,7 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    if self.HideLeveling then self:HideLeveling() end
     if self.HideMarket then self:HideMarket() end
     if self.HideMaterials then self:HideMaterials() end
     self:CancelScan()
@@ -110,6 +111,7 @@ function U:ScanTick()
     scan.i=scan.i+25
     if scan.i>#scan.ids then
         self.scan=nil
+        self.liveRevision=(self.liveRevision or 0)+1
         if ns.Inventory then ns.Inventory.ObserveRecipes(ctx,self.live,scan.source) end
         self:Message("Live recipe view • "..(scan.source=="filtered_api" and "native filters may limit results" or scan.source=="catalog_probe" and "catalog probe; live coverage may be incomplete" or "API enumeration"))
         self:RefreshList()
@@ -268,11 +270,12 @@ function U:Build()
     for i,p in ipairs(M.Professions) do
         local id,name=p[1],p[2]
         local b=button(left,name,144,25,function() self:OpenProfession(id) end)
-        b:SetPoint("TOPLEFT",8,-30-(i-1)*29);self.profButtons[id]=b
+        b:SetPoint("TOPLEFT",8,-30-(i-1)*26);self.profButtons[id]=b
     end
     self.materialButton=button(left,"Materials",144,25,function() if self.materials and self.materials:IsShown() then self:HideMaterials() else self:ShowMaterials() end end)
-    self.materialButton:SetPoint("TOPLEFT",8,-298)
-    self.marketButton=button(left,"Market",144,25,function() self:ShowMarket() end);self.marketButton:SetPoint("TOPLEFT",8,-327)
+    self.materialButton:SetPoint("TOPLEFT",8,-270)
+    self.marketButton=button(left,"Market",144,25,function() self:ShowMarket() end);self.marketButton:SetPoint("TOPLEFT",8,-297)
+    self.levelButton=button(left,"Leveling",144,25,function() self:ShowLeveling() end);self.levelButton:SetPoint("TOPLEFT",8,-324)
     self.recipeListPanel=list;self.recipeDetailPanel=right
 
     self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
@@ -284,7 +287,7 @@ function U:Build()
     local filter=button(list,"Learned",110,24,function(b)
         local i=1;for k,v in ipairs(filters) do if v==self.filter then i=k end end
         self.filter=filters[i%#filters+1];b:SetText(self.filter);self.offset=0;self:RefreshList()
-    end);filter:SetPoint("TOPLEFT",6,-78)
+    end);filter:SetPoint("TOPLEFT",6,-78);self.filterButton=filter
     local sort=button(list,"Name",94,24,function(b)
         local i=1;for k,v in ipairs(sorts) do if v==self.sort then i=k end end
         self.sort=sorts[i%#sorts+1];b:SetText(self.sort);self:RefreshList()
@@ -383,6 +386,7 @@ function U:Start()
             if self.materials and self.materials:IsShown() then self:RefreshMaterials() elseif not self.scan then self.detailDirty=true end
         end
         if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
+        if self.LevelingTick then self:LevelingTick(elapsed) end
     end)
     local function mapHook()
         if self.mapHooked or not WorldMapFrame or not WorldMapFrame.HookScript then return end

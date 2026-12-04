@@ -1,3 +1,9 @@
+# 1.0a3 — Live profession detection repair
+
+- Normalize parent and child skill lines, use positive skill/max pairs and verified native list membership.
+- Prevent repeated list updates from restarting active scans; report learned counts and rejected IDs.
+- Default to Learned when opening a profession; replacement enabled for unset preferences. Add /cf refresh.
+
 # 1.0a2 — Native profession replacement
 
 - Replace the visible native profession panel by default, retaining its internal session for data and crafting.

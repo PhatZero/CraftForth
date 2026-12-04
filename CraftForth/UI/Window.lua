@@ -57,6 +57,7 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    if self.HideMarket then self:HideMarket() end
     if self.HideMaterials then self:HideMaterials() end
     self:CancelScan()
     self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false
@@ -176,9 +177,9 @@ function U:Details(row)
         end
         if live and live.quantityMin then lines[#lines+1]="Output per craft: "..live.quantityMin.."–"..tostring(live.quantityMax or live.quantityMin) end
         local cost,value=M.Price(row)
-        lines[#lines+1]="AH material value: "..coin(cost)
+        lines[#lines+1]= "Material purchase estimate: "..coin(cost)
         lines[#lines+1]="AH output value: "..coin(value)
-        if cost or value then lines[#lines+1]="Auctionator estimates; price age unknown" end
+        if cost or value then lines[#lines+1]="Market estimates; inspect source and age in Market" end
         if live and live.disabledReason then lines[#lines+1]=live.disabledReason end
         local available=ns.Inventory and ns.Inventory.LiveCraftCounts(bag,"recipe:"..M.Key(self.pid,row.id)) or counts
         self.max=M.MaxCraft(live,available)
@@ -269,8 +270,9 @@ function U:Build()
     end
     self.materialButton=button(left,"Materials",144,25,function() if self.materials and self.materials:IsShown() then self:HideMaterials() else self:ShowMaterials() end end)
     self.materialButton:SetPoint("TOPLEFT",8,-298)
+    self.marketButton=button(left,"Market",144,25,function() self:ShowMarket() end);self.marketButton:SetPoint("TOPLEFT",8,-327)
     self.recipeListPanel=list;self.recipeDetailPanel=right
-    local mapLabel=label(left,"GameFontHighlightSmall");mapLabel:SetPoint("BOTTOMLEFT",8,12);mapLabel:SetText("/cf   Toggle window")
+
     self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
     self.skillText=label(list,"GameFontHighlightSmall");self.skillText:SetPoint("TOPRIGHT",-8,-12)
     self.progress=CreateFrame("StatusBar",nil,list);self.progress:SetPoint("TOPLEFT",8,-30);self.progress:SetPoint("TOPRIGHT",-8,-30);self.progress:SetHeight(8);self.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar");self.progress:SetStatusBarColor(unpack(gold));bg(self.progress,.22,.24,.27)
@@ -370,6 +372,10 @@ function U:Start()
         if not self.frame:IsShown() then return end
         if WorldMapFrame and WorldMapFrame:IsShown() then self.frame:Hide();self.mapHidden=true;return end
         if self.delay then self.delay=self.delay-elapsed;if self.delay<=0 then self.delay=nil;self:BeginScan();self:RefreshList() end end
+        if ns.Pricing and self.priceRevision~=ns.Pricing.revision then
+            self.priceRevision=ns.Pricing.revision
+            if self.marketPanel and self.marketPanel:IsShown() then self:RefreshMarket() elseif not self.scan then self.detailDirty=true end
+        end
         if ns.Inventory and self.inventoryRevision~=ns.Inventory.revision then
             self.inventoryRevision=ns.Inventory.revision
             if self.materials and self.materials:IsShown() then self:RefreshMaterials() elseif not self.scan then self.detailDirty=true end

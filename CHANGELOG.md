@@ -18,3 +18,6 @@
 
 - Add character-scoped bag and bank snapshots, shared bank deduplication, skill/recipe observations, material reservations and dependency expansion.
 - Add Materials screen, source tooltips, missing quantities and inventory regression tests.
+
+- Add native full AH scan, market snapshots, bounded scan history, quantity-aware stack quotes and explicit missing/stale states.
+- Add optional Auctionator fallback, observed vendor prices, manual overrides, fee estimates and Market screen.

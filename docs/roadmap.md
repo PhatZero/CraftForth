@@ -11,8 +11,8 @@
 - [ ] 9. Native replicate scanner, market pricing and quantity-aware estimates implemented; client QA pending
 - [ ] 10. Dynamic full-route beam optimizer and Leveling interface implemented; CI passed ([run 48](https://github.com/PhatZero/CraftForth/actions/runs/47241679774)); live QA pending
 - [ ] 11. Persistent queue, ordered material reservations and shopping interface implemented; CI passed ([run 67](https://github.com/PhatZero/CraftForth/actions/runs/47244400745)); live QA pending
-- [ ] 12. Profitability rankings, recursive make-vs-buy, sale/deposit scenarios and atomic queue integration implemented; live QA pending
-- [ ] 13. Collection, gathering, camping, eligible perks
+- [ ] 12. Profitability rankings, recursive make-vs-buy, sale/deposit scenarios and atomic queue integration implemented; CI passed ([run 101](https://github.com/PhatZero/CraftForth/actions/runs/47250458266)); live QA pending
+- [ ] 13. Collection, gathering reference and material integration, camping, cooldown and read-only perks implemented; source enrichment and live QA pending
 - [ ] 14. Regression tests, performance checks, local QA build
 - [ ] 15. User QA approval and explicit public release
 

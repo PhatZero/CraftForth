@@ -37,10 +37,16 @@ function U:BuildQueue()
     self.queueTitle=label(p,"GameFontNormalLarge");self.queueTitle:SetPoint("TOPLEFT",12,-10);self.queueTitle:SetText("Crafting Queue")
     local back=button(p,"Crafting",80,function() self:HideQueue() end);back:SetPoint("TOPRIGHT",-10,-8)
     local mode=button(p,"Shopping list",115,function() self.queueView=self.queueView=="Queue" and "Shopping" or "Queue";self.queueOffset=0;self:RefreshQueue() end);mode:SetPoint("TOPLEFT",12,-42);self.queueModeButton=mode
-    self.queueCraft=button(p,"Craft next",105,function()
-        local s=ns.db.settings.craftingUI or {};local ok,why=Q.CraftNext(s.customCraft==true);result(self,ok,why)
-    end);self.queueCraft:SetPoint("LEFT",mode,"RIGHT",5,0)
-    self.queueOpen=button(p,"Open recipe",105,function() self:QueueOpenRecipe() end);self.queueOpen:SetPoint("LEFT",self.queueCraft,"RIGHT",5,0)
+    local function craft(batch)
+        local s=ns.db.settings.craftingUI or {}
+        local ok,n=Q.CraftNext(s.customCraft~=false,batch)
+        if ok then self:Message("Crafting requested: "..n.." craft(s).")
+        else Q.message=tostring(n or "Craft unavailable");self:Message(Q.message) end
+        self:RefreshQueue()
+    end
+    self.queueCraft=button(p,"Craft step",120,function() craft(true) end);self.queueCraft:SetPoint("LEFT",mode,"RIGHT",5,0)
+    self.queueSingle=button(p,"Craft 1",70,function() craft(false) end);self.queueSingle:SetPoint("LEFT",self.queueCraft,"RIGHT",5,0)
+    self.queueOpen=button(p,"Open recipe",95,function() self:QueueOpenRecipe() end);self.queueOpen:SetPoint("LEFT",self.queueSingle,"RIGHT",5,0)
     self.queueConfirm=button(p,"Confirm 1 craft",110,function(b)
         if not self.queueConfirmArmed then self.queueConfirmArmed=true;b:SetText("Confirm done");self:Message("Only confirm one successful craft not already counted by cast tracking.");return end
         self.queueConfirmArmed=false;b:SetText("Confirm 1 craft");result(self,Q.NativeConfirm(),"Only manual/preparation crafts can be confirmed; verify one untracked cast first.")
@@ -66,7 +72,7 @@ function U:BuildQueue()
     local spend=edit(self.queueExtras,90,10);spend:SetPoint("LEFT",add,"RIGHT",10,0)
     local sl=label(self.queueExtras);sl:SetPoint("BOTTOMLEFT",spend,"TOPLEFT",0,0);sl:SetText("Paid (copper)")
     local record=button(self.queueExtras,"Record paid",90,function() local ok=Q.RecordSpend(tonumber(spend:GetText()));if ok then spend:SetText("") end;result(self,ok) end);record:SetPoint("LEFT",spend,"RIGHT",5,0)
-    self.queueBody=CreateFrame("Frame",nil,p);self.queueBody:SetPoint("TOPLEFT",12,-142);self.queueBody:SetPoint("BOTTOMRIGHT",-12,40);self.queueBody:EnableMouseWheel(true)
+    self.queueBody=CreateFrame("Frame",nil,p);self.queueBody:SetPoint("TOPLEFT",12,-170);self.queueBody:SetPoint("BOTTOMRIGHT",-12,40);self.queueBody:EnableMouseWheel(true)
     self.queueBody:SetScript("OnMouseWheel",function(_,d) self.queueOffset=math.max(0,(self.queueOffset or 0)-d*3);self:RefreshQueue() end)
     self.queueRows={}
     local prev=button(p,"<",30,function() self.queueOffset=math.max(0,(self.queueOffset or 0)-(self.queueVisible or 1));self:RefreshQueue() end);prev:SetPoint("BOTTOMRIGHT",-50,8)
@@ -108,9 +114,17 @@ function U:RefreshQueue()
     local shop=self.queueView=="Shopping"
     self.queueTitle:SetText(shop and "Shopping List" or "Crafting Queue")
     self.queueModeButton:SetText(shop and "Crafting queue" or "Shopping list")
-    self.queueExtras:SetShown(shop);self.queueBody:ClearAllPoints();self.queueBody:SetPoint("TOPLEFT",12,shop and -192 or -142);self.queueBody:SetPoint("BOTTOMRIGHT",-12,40)
+    self.queueExtras:SetShown(shop);self.queueBody:ClearAllPoints();self.queueBody:SetPoint("TOPLEFT",12,shop and -192 or -170);self.queueBody:SetPoint("BOTTOMRIGHT",-12,40)
     local s=q and q.steps[1];local editable=q and q.mode=="manual" and not Q.pending and not q.inflight and not shop
-    self.queueCraft:SetEnabled(not shop and s~=nil and not s.nativeOnly and not Q.pending and not q.block and not q.inflight and s.remaining>0)
+    local canRequest=not shop and s~=nil and not s.nativeOnly and not Q.pending and not q.block and not q.inflight and s.remaining>0
+    local limit,reason=0,nil
+    if canRequest then
+        local r,ctx=Q.CheckRecipe(s)
+        if r then limit,reason=Q.BatchLimit(s,r,ctx,q) else reason=ctx end
+    end
+    self.queueCraft:SetText(Q.pending and "Crafting..." or limit>0 and ("Craft "..limit) or "Craft step")
+    self.queueCraft:SetEnabled(canRequest and limit>0)
+    self.queueSingle:SetEnabled(canRequest and limit>0)
     self.queueOpen:SetEnabled(not shop and s~=nil)
     self.queueConfirm:SetEnabled(not shop and s~=nil and not Q.pending and (q.mode=="manual" or s.preparation==true) and s.remaining>0)
     self.queueClear:SetEnabled(q~=nil and not Q.pending)
@@ -131,11 +145,19 @@ function U:RefreshQueue()
         end
     else
         local remaining=0;for _,r in ipairs(q.steps) do remaining=remaining+r.remaining end
-        self.queueStatus:SetText((q.mode=="leveling" and ("Target "..tostring(q.target).." | projected to "..tostring(q.reached).." | ") or "")..#q.steps.." steps | "..remaining.." crafts remaining\n"..(Q.pending and "Waiting for matching cast..." or q.block or (q.inflight and "Review unconfirmed cast before continuing.") or "One click per craft. Skill gains advance leveling steps."))
+        local status
+        if Q.pending then local b=Q.pending;status="CRAFTING  "..b.done.." / "..b.requested.." confirmed in this batch"
+        elseif q.inflight then status=Q.message or "Review unconfirmed cast before continuing."
+        elseif q.block then status=q.block
+        elseif s and s.nativeOnly then status="Use Default UI for this recipe."
+        elseif s and limit==0 then status=Q.message or reason or "No crafts available. Check reagents, tools and reservations."
+        elseif s then status=Q.message or ("Ready: "..limit.." craft(s) available. Craft "..limit.." runs this step's available batch.")
+        else status=Q.message or "Queue is empty." end
+        self.queueStatus:SetText((q.mode=="leveling" and ("Target "..tostring(q.target).." | projected to "..tostring(q.reached).." | ") or "")..#q.steps.." steps | "..remaining.." crafts remaining\n"..(s and ("Next: "..s.name.." | "..(s.crafts-s.remaining).." / "..s.crafts.." completed\n") or "")..status)
         for i,r in ipairs(q.steps) do
-            local prefix=i==1 and "NEXT  " or tostring(i)..". "
+            local prefix=i==1 and (Q.pending and "CRAFTING  " or "NEXT  ") or tostring(i)..". "
             local skill=r.from and (r.preparation and (" | Prep at "..r.from) or (" | Skill "..r.from.."–"..r.to)) or ""
-            lines[#lines+1]={index=i,text=prefix..r.name.." × "..r.remaining..skill..(r.conditional and " | Verify trainer/recipe" or r.nativeOnly and " | Native UI" or "")}
+            lines[#lines+1]={index=i,text=prefix..r.name.." | "..r.remaining.." remaining / "..r.crafts.." total"..skill..(r.conditional and " | Verify trainer/recipe" or r.nativeOnly and " | Native UI" or "")}
         end
         if #q.steps==0 and #q.history>0 then
             lines[#lines+1]={text=q.mode=="leveling" and q.reached<q.target and "Saved route exhausted; generate remaining leveling plan." or "Queue complete."}

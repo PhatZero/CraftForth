@@ -49,7 +49,7 @@ for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a1" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a2" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle

@@ -1,0 +1,194 @@
+local _,ns=...
+local L={}
+ns.Leveling=L
+L.Strategies={"Cheapest","Fastest","Guaranteed","Inventory","Profitable","Balanced"}
+local modes={Cheapest=true,Fastest=true,Guaranteed=true,Inventory=true,Profitable=true,Balanced=true}
+local function int(n) return type(n)=="number" and n==n and n>=0 and n<9007199254740992 and n%1==0 end
+local function pos(n) return int(n) and n>0 end
+local function copy(t) local x={};for k,v in pairs(t or {}) do x[k]=v end;return x end
+local function keys(t) local a={};for k in pairs(t or {}) do a[#a+1]=k end;table.sort(a);return a end
+local function validCounts(t)
+    if type(t)~="table" then return false end
+    for k,v in pairs(t) do if not pos(k) or not int(v) then return false end end
+    return true
+end
+local function get(t,k) return t[k] or 0 end
+local function inc(t,k,n) local v=get(t,k)+n;t[k]=v~=0 and v or nil end
+-- These rates are planning assumptions, not measured game probabilities.
+function L.Crafts(color,buffer)
+    if color=="orange" then return 1 end
+    if color=="yellow" then return math.ceil(2*(1+(buffer or 0)/100)) end
+    if color=="green" then return math.ceil(4*(1+(buffer or 0)/100)) end
+end
+function L.Prepare(pid,live,start)
+    local out,omitted={},0
+    for id,r in pairs(live or {}) do
+        local st=ns.Catalog.Get(pid,id)
+        local req
+        if r.schematicComplete==true then req=ns.Inventory.Requirements(r.slots,1) end
+        -- Current ownership is independently checked by the UI before supplying live data.
+        -- Disabled due solely to materials can still be planned; special recipes cannot.
+        local standard=r.recipeType==1 and pos(r.outputItemID) and pos(r.quantityMin)
+        if r.learned==true and r.professionID==pid and st and st.complete and pos(st.yellow) and pos(st.gray)
+           and int(st.green) and st.yellow<=st.green and st.green<=st.gray and req and validCounts(req)
+           and standard and not r.special and not (r.currentSchematicComplete==false)
+           and not (r.disabled==true and type(r.disabledReason)=="string" and r.disabledReason~="")
+           and not (r.cooldown==true or (type(r.cooldownRemaining)=="number" and r.cooldownRemaining>0)) then
+            local color=ns.CraftingModel and ns.CraftingModel.Color({live=r,static=st},start)
+            local predicted=ns.Catalog.Difficulty(st,start)
+            -- Do not project a threshold table contradicted by a known current color.
+            if not color or color==predicted then
+                out[#out+1]={id=id,name=r.name or st.name,professionID=pid,req=req,output=r.outputItemID,amount=r.quantityMin,yellow=st.yellow,green=st.green,gray=st.gray,
+                    tools=st.tools,station=st.station}
+            else omitted=omitted+1 end
+        elseif r.learned==true then omitted=omitted+1 end
+    end
+    table.sort(out,function(a,b) return a.id<b.id end)
+    return out,omitted
+end
+local function color(r,skill)
+    if skill>=r.gray then return "gray" elseif skill>=r.green then return "green" elseif skill>=r.yellow then return "yellow" else return "orange" end
+end
+local function clone(s)
+    return {owned=copy(s.owned),made=copy(s.made),extra=copy(s.extra),bought=copy(s.bought),missing=copy(s.missing),
+        cash=s.cash,ownedCost=s.ownedCost,ownedUnknown=s.ownedUnknown,credit=s.credit,units=s.units,crafts=s.crafts,
+        unknown=s.unknown,lowConfidence=s.lowConfidence,estimated=s.estimated,parent=s.parent,step=s.step}
+end
+local function rank(s,mode)
+    local net=s.cash+s.ownedCost-s.credit
+    if mode=="Fastest" then return {s.unknown,s.crafts,s.cash,net}
+    elseif mode=="Inventory" then return {s.unknown,s.units,s.cash,s.crafts,net}
+    elseif mode=="Balanced" then return {s.unknown,net+s.crafts*100,s.crafts,s.cash}
+    elseif mode=="Guaranteed" then return {s.unknown,net,s.crafts,s.cash}
+    elseif mode=="Profitable" then return {s.unknown,net,s.cash,s.crafts}
+    else return {s.unknown,net,s.cash,s.crafts} end
+end
+local function less(a,b,mode)
+    local x,y=rank(a,mode),rank(b,mode)
+    for i=1,#x do if x[i]~=y[i] then return x[i]<y[i] end end
+    if a.lowConfidence~=b.lowConfidence then return a.lowConfidence<b.lowConfidence end
+    if a.ownedUnknown~=b.ownedUnknown then return a.ownedUnknown<b.ownedUnknown end
+    return (a.step and a.step.id or 0)<(b.step and b.step.id or 0)
+end
+local function sig(s)
+    local a={}
+    for _,t in ipairs({s.owned,s.made,s.extra,s.bought,s.missing}) do
+        local b={}
+        for _,k in ipairs(keys(t)) do local v=t[k];b[#b+1]=k..":"..(type(v)=="table" and (v.units..":"..v.cost) or tostring(v)) end
+        a[#a+1]=table.concat(b,",")
+    end
+    return table.concat(a,"|")
+end
+-- A full-route beam search, not a per-skill cheapest recipe chooser.
+-- No game calls are made here except the supplied read-only quote functions.
+function L.Solve(input,yieldWork)
+    local start,target,cap=input.start,input.target,input.cap
+    if not int(start) or not int(target) or not int(cap) or start>cap or target<start or target>300 or cap>300 or not validCounts(input.stock) then return nil,"invalid_plan_inputs" end
+    local mode=input.mode or "Cheapest";if not modes[mode] then return nil,"invalid_strategy" end
+    local buffer=input.buffer or 0;if not int(buffer) or buffer>100 then return nil,"invalid_buffer" end
+    local width=math.max(1,math.min(16,input.width or 8));local limit=input.limit or 100000
+    local goal=math.min(target,cap)
+    local recipes=input.recipes or {}
+    local qcache,vcache,rcache={}, {}, {}
+    local function quote(id,n)
+        local k=id..":"..n
+        if qcache[k] then return qcache[k].q,qcache[k].why end
+        local q,why=input.buy(id,n)
+        if q and (not int(q.cost) or not pos(q.units) or q.units<n) then q=nil;why="invalid_quote" end
+        qcache[k]={q=q,why=why or "unknown_price"}
+        return q,why
+    end
+    local function ownedValue(id)
+        if vcache[id]~=nil then return vcache[id] or nil end
+        local q=quote(id,1)
+        local v=q and q.cost/q.units
+        vcache[id]=v or false;return v
+    end
+    local function resale(id)
+        if rcache[id]~=nil then return rcache[id] end
+        local value=input.resale and input.resale(id,mode) or nil
+        rcache[id]=int(value) and value or 0
+        return rcache[id]
+    end
+    local root={owned=copy(input.stock),made={},extra={},bought={},missing={},cash=0,ownedCost=0,ownedUnknown=0,credit=0,units=0,crafts=0,unknown=0,lowConfidence=0,estimated=0}
+    local function consume(s,id,n)
+        local take=math.min(n,get(s.made,id));inc(s.made,id,-take);s.credit=s.credit-take*resale(id);n=n-take
+        take=math.min(n,get(s.extra,id));inc(s.extra,id,-take);n=n-take
+        take=math.min(n,get(s.owned,id));inc(s.owned,id,-take);n=n-take
+        if take>0 then local v=ownedValue(id);if v then s.ownedCost=s.ownedCost+v*take else s.ownedUnknown=s.ownedUnknown+take end end
+        if n==0 then return end
+        local old=s.bought[id]
+        local previous=old and old.units or 0
+        -- Requote total physical units needed, so expensive tiers cannot be reused for free.
+        local q,why=quote(id,previous+n)
+        if q then
+            s.cash=s.cash+q.cost-(old and old.cost or 0)
+            s.units=s.units+q.units-previous
+            inc(s.extra,id,q.units-previous-n)
+            if old and old.confidence==false then s.lowConfidence=s.lowConfidence-1 end
+            local confidence=q.depthKnown==true and q.freshness~="stale" and q.freshness~="unknown"
+            if not confidence then s.lowConfidence=s.lowConfidence+1 end
+            s.bought[id]={units=q.units,cost=q.cost,source=q.source,freshness=q.freshness,confidence=confidence}
+        else
+            -- The unquoted deficit is a conditional procurement requirement, never free stock.
+            s.missing[id]=get(s.missing,id)+n;s.unknown=s.unknown+n;s.units=s.units+n
+        end
+    end
+    local frontier={root};local reached=start;local work=0;local stopped
+    for skill=start,goal-1 do
+        local nexts,signatures={},{}
+        for _,s in ipairs(frontier) do
+            for _,r in ipairs(recipes) do
+                local c=color(r,skill)
+                local n=L.Crafts(c,buffer)
+                if n and (mode~="Guaranteed" or c=="orange") and (not input.orangeOnly or c=="orange") then
+                    work=work+1
+                    if work>limit then stopped="search_budget";break end
+                    local z=clone(s)
+                    for _,id in ipairs(keys(r.req)) do consume(z,id,r.req[id]*n) end
+                    inc(z.made,r.output,r.amount*n)
+                    z.credit=z.credit+resale(r.output)*r.amount*n
+                    z.crafts=z.crafts+n
+                    if c~="orange" then z.estimated=z.estimated+1 end
+                    z.parent=s;z.step={id=r.id,name=r.name,professionID=r.professionID,from=skill,to=skill+1,crafts=n,color=c,output=r.output,quantity=r.amount*n,tools=r.tools,station=r.station}
+                    local key=sig(z)
+                    local existing=signatures[key]
+                    if not existing or less(z,existing,mode) then
+                        if existing then for i,v in ipairs(nexts) do if v==existing then table.remove(nexts,i);break end end end
+                        signatures[key]=z;nexts[#nexts+1]=z
+                        table.sort(nexts,function(a,b) return less(a,b,mode) end)
+                        if #nexts>width then local last=table.remove(nexts);signatures[sig(last)]=nil end
+                    end
+                    if yieldWork and work%40==0 then yieldWork(skill,work) end
+                end
+            end
+            if stopped then break end
+        end
+        if #nexts==0 then stopped=stopped or "no_eligible_recipe";break end
+        frontier=nexts;reached=skill+1
+        if stopped then break end
+    end
+    local best=frontier[1]
+    local raw={};local p=best
+    while p and p.step do raw[#raw+1]=p.step;p=p.parent end
+    local steps={}
+    for i=#raw,1,-1 do
+        local s=raw[i];local last=steps[#steps]
+        if last and last.id==s.id and last.color==s.color and last.to==s.from then
+            last.to=s.to;last.crafts=last.crafts+s.crafts;last.quantity=last.quantity+s.quantity
+        else steps[#steps+1]=copy(s) end
+    end
+    local used={}
+    for id,n in pairs(input.stock) do local v=n-get(best.owned,id);if v>0 then used[id]=v end end
+    local requirements={}
+    local byID={};for _,r in ipairs(recipes) do byID[r.id]=r end
+    for _,s in ipairs(steps) do for id,n in pairs(byID[s.id].req) do inc(requirements,id,n*s.crafts) end end
+    local reason=stopped
+    if reached==goal and target>cap then reason="training_required" end
+    local status=reached==target and (best.unknown>0 and "conditional" or "complete") or "partial"
+    return {start=start,target=target,cap=cap,reached=reached,mode=mode,status=status,reason=reason,steps=steps,crafts=best.crafts,
+        cash=best.unknown==0 and best.cash or nil,knownCash=best.cash,ownedValue=best.ownedUnknown==0 and math.ceil(best.ownedCost) or nil,
+        estimatedResale=best.credit,net=best.unknown==0 and best.ownedUnknown==0 and math.ceil(best.cash+best.ownedCost-best.credit) or nil,
+        purchases=best.bought,unpriced=best.missing,ownedUsed=used,intermediateSurplus=best.made,purchasedSurplus=best.extra,
+        requirements=requirements,unknownUnits=best.unknown,lowConfidence=best.lowConfidence,estimatedPoints=best.estimated,work=work}
+end

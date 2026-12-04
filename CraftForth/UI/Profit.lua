@@ -198,6 +198,8 @@ function U:ProfitQueue()
     local fp=table.concat({I.revision,P.revision,self.liveRevision or 0,tostring(self.session),tostring(ctx and ctx.id)},":")
     if fp~=self.profitFingerprint then self:Message("Prices or stock changed; refresh estimates.");self:ProfitGenerate();return end
     if not own(ctx) or not self.session or ctx.id~=row.recipe.pid then self:Message("Open the current recipe profession.");return end
+    local fp=table.concat({I.revision,P.revision,self.liveRevision or 0,tostring(self.session),tostring(ctx.id)},":")
+    if fp~=self.profitFingerprint then self:ProfitGenerate();self:Message("Market or inventory changed. Review refreshed estimates.");return end
     local entries={}
     for _,step in ipairs(row.plan.steps) do
         local r=A.Recipe(step.id)

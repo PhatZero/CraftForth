@@ -55,6 +55,7 @@ function U:BuildProfit()
     p:Hide()
 end
 function U:ShowProfit()
+    if self.HideDiscovery then self:HideDiscovery() end
     if not self.frame or not self.frame:IsShown() then return end
     if self.HideQueue then self:HideQueue() end;if self.HideLeveling then self:HideLeveling() end
     if self.HideMaterials then self:HideMaterials() end;if self.HideMarket then self:HideMarket() end

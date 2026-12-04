@@ -118,7 +118,7 @@ function U:RefreshDiscovery()
         elseif skill then local hint=ns.Catalog.NextRankHint(pid,skill.maxRank);if hint then add("rank","Next rank: "..hint.cap,"Reference: skill "..hint.requiredSkill..", character level "..hint.requiredLevel..". Confirm at trainer.") end end
     elseif mode=="Camping" then
         local camp,rest=E.CampAura(1229741),E.CampAura(1229739)
-        self.discoveryStatus:SetText("Camp Benefits: "..(camp and (math.floor(camp/60).."m "..camp%60.."s") or "Not observed").." | Welcoming Campfire: "..(rest and (rest.."s") or "Not observed").." | Held fixture cooldowns shown when available.")
+        self.discoveryStatus:SetText("Camp Benefits: "..(camp and (math.floor(camp/60).."m "..(camp%60).."s") or "Not observed").." | Welcoming Campfire: "..(rest and (rest.."s") or "Not observed").." | Held fixture cooldowns shown when available.")
         for _,r in ipairs(E.Camp(self)) do
             local lines={r.name.." | "..D.Names[r.pid].." | Skill "..r.skill.." (reference)",r.benefit or "Advanced fixture: inspect in-game tooltip.", "Learning status: "..r.status.." | Current skill: "..tostring(r.rank or "?"),"Bag count: "..tostring(r.held or "?").." | Missing-material estimate: "..money(r.cash)}
             if r.cooldown~=nil then lines[#lines+1]="Held item cooldown: "..r.cooldown.." seconds (live API; not camp lifetime)" end

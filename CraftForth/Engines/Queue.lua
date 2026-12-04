@@ -147,8 +147,8 @@ function Q.CheckRecipe(s)
     if not c then return nil,"Open your own "..tostring(s.professionID).." profession." end
     if s.from and (not int(c.skill) or not int(c.maxSkill)) then return nil,"Profession skill unavailable." end
     if s.from and not s.preparation and (c.skill<s.from or c.skill>=c.maxSkill) then return nil,"Train rank or reach the required skill first." end
-    local r=A.Recipe(s.id)
-    if r and not r.professionID and A.Call(C_TradeSkillUI,"IsRecipeInSkillLine",s.id,s.professionID)==true then r.professionID=s.professionID end
+    local r=A.CurrentRecipe and A.CurrentRecipe(s.id,c) or A.Recipe(s.id)
+    if A.BindRecipe and not A.BindRecipe(r,c) then return nil,"Recipe profession not verified." end
     if not r or r.professionID~=s.professionID or r.learned~=true or r.schematicComplete~=true or A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",s.id)~=true then return nil,"Learn or verify recipe in native UI." end
     local req=I.Requirements(r.slots,1)
     if not req or not equal(req,s.req) then return nil,"Recipe requirements changed; rebuild the queue." end

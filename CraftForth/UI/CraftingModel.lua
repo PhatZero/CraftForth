@@ -36,7 +36,9 @@ function M.Reagents(row)
 end
 function M.ItemName(id)
     local item=ns.Catalog.Item(id)
-    return item and item.name or ("Item "..tostring(id))
+    if item and item.name then return item.name end
+    local live=ns.API and ns.API.Item and ns.API.Item(id)
+    return live and live.name or ("Item "..tostring(id))
 end
 function M.Filter(rows,query,filter,favorites,pid,skill,sort)
     local out={}

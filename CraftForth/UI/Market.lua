@@ -56,6 +56,7 @@ function U:RefreshMarket()
         lines[#lines+1]=ns.CraftingModel.ItemName(id).." x "..qty
         lines[#lines+1]="Auction cost: "..(q and money(q.cost).." ("..q.source..", "..q.freshness..", "..q.units.." units)" or tostring(err))
         if q and q.median then lines[#lines+1]="Lowest: "..money(q.unitCopper).." | weighted median: "..money(q.median).." | listed units: "..q.quantity end
+        if q and q.outlier then lines[#lines+1]="Warning: lowest ask is less than one third of weighted median." end
         if q and not q.depthKnown then lines[#lines+1]="Depth unknown; estimate only." end
         lines[#lines+1]="Observed vendor purchase: "..(v and money(v.cost).." ("..v.merchant..")" or "Unknown")
         lines[#lines+1]="Vendor resale: "..money(sell and sell*qty).." ("..tostring(src or "unknown")..")"

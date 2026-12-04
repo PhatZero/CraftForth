@@ -21,6 +21,7 @@ function U:QueueImport()
     local ctx=A.ProfessionContext()
     if not ctx or ctx.id~=self.pid or ctx.skill~=plan.start then self:Message("Refresh your leveling plan.");return end
     local state=Q.State()
+    if state and (Q.pending or state.inflight) then self:Message("Resolve the pending craft before importing.");return end
     if state and #state.steps>0 then
         if self.queueReplacePlan~=plan then self.queueReplacePlan=plan;self:Message("Click Queue route again to replace the existing queue.");return end
     end
@@ -40,7 +41,10 @@ function U:BuildQueue()
         local s=ns.db.settings.craftingUI or {};local ok,why=Q.CraftNext(s.customCraft==true);result(self,ok,why)
     end);self.queueCraft:SetPoint("LEFT",mode,"RIGHT",5,0)
     self.queueOpen=button(p,"Open recipe",105,function() self:QueueOpenRecipe() end);self.queueOpen:SetPoint("LEFT",self.queueCraft,"RIGHT",5,0)
-    self.queueConfirm=button(p,"Confirm 1 craft",110,function() result(self,Q.NativeConfirm(),"Only manual/preparation crafts can be confirmed; verify one untracked cast first.") end);self.queueConfirm:SetPoint("LEFT",self.queueOpen,"RIGHT",5,0)
+    self.queueConfirm=button(p,"Confirm 1 craft",110,function(b)
+        if not self.queueConfirmArmed then self.queueConfirmArmed=true;b:SetText("Confirm done");self:Message("Only confirm one successful craft not already counted by cast tracking.");return end
+        self.queueConfirmArmed=false;b:SetText("Confirm 1 craft");result(self,Q.NativeConfirm(),"Only manual/preparation crafts can be confirmed; verify one untracked cast first.")
+    end);self.queueConfirm:SetPoint("LEFT",self.queueOpen,"RIGHT",5,0)
     self.queueClear=button(p,"Clear queue",90,function(b)
         if not self.queueClearArmed then self.queueClearArmed=true;b:SetText("Confirm clear");return end
         self.queueClearArmed=false;b:SetText("Clear queue");result(self,Q.Clear())
@@ -48,7 +52,10 @@ function U:BuildQueue()
     self.queueUp=button(p,"Up",45,function() if Q.Move(self.queueSelected or 1,-1) then self.queueSelected=self.queueSelected-1 end;self:RefreshQueue() end);self.queueUp:SetPoint("LEFT",self.queueClear,"RIGHT",5,0)
     self.queueDown=button(p,"Down",55,function() if Q.Move(self.queueSelected or 1,1) then self.queueSelected=self.queueSelected+1 end;self:RefreshQueue() end);self.queueDown:SetPoint("LEFT",self.queueUp,"RIGHT",5,0)
     self.queueRemove=button(p,"Remove",68,function() result(self,Q.Remove(self.queueSelected or 1)) end);self.queueRemove:SetPoint("LEFT",self.queueDown,"RIGHT",5,0)
-    self.queueResume=button(p,"Review / resume",120,function() result(self,Q.Resume(),"Resolve the current skill/recipe checkpoint first.") end);self.queueResume:SetPoint("LEFT",self.queueRemove,"RIGHT",5,0)
+    self.queueResume=button(p,"Review / resume",120,function(b)
+        if not self.queueResumeArmed then self.queueResumeArmed=true;b:SetText("Confirm resume");self:Message("Verify whether the previous cast completed before resuming.");return end
+        self.queueResumeArmed=false;b:SetText("Review / resume");result(self,Q.Resume(),"Resolve the current skill/recipe checkpoint first.")
+    end);self.queueResume:SetPoint("LEFT",self.queueRemove,"RIGHT",5,0)
     self.queueStatus=label(p);self.queueStatus:SetPoint("TOPLEFT",12,-104);self.queueStatus:SetPoint("TOPRIGHT",-12,-104);self.queueStatus:SetWordWrap(true)
     self.queueExtras=CreateFrame("Frame",nil,p);self.queueExtras:SetPoint("TOPLEFT",12,-155);self.queueExtras:SetPoint("TOPRIGHT",-12,-155);self.queueExtras:SetHeight(28)
     local id=edit(self.queueExtras,75);id:SetPoint("LEFT",0,0)
@@ -77,7 +84,7 @@ function U:ShowQueue(view)
     self.queueView=view or "Queue";self.queueOffset=0;self.queueSelected=1;self.queuePanel:Show();self:RefreshQueue()
 end
 function U:HideQueue()
-    if self.queuePanel and self.queuePanel:IsShown() then self.queuePanel:Hide();self.queueClearArmed=false;self.queueClear:SetText("Clear queue");self.recipeListPanel:Show();self.recipeDetailPanel:Show() end
+    if self.queuePanel and self.queuePanel:IsShown() then self.queuePanel:Hide();self.queueClearArmed=false;self.queueClear:SetText("Clear queue");self.queueResumeArmed=false;self.queueResume:SetText("Review / resume");self.queueConfirmArmed=false;self.queueConfirm:SetText("Confirm 1 craft");self.recipeListPanel:Show();self.recipeDetailPanel:Show() end
 end
 function U:QueueOpenRecipe()
     local q=Q.State();local s=q and q.steps[1]
@@ -93,6 +100,7 @@ function U:QueueOpenRecipe()
 end
 function U:RefreshQueue()
     if not self.queuePanel or not self.queuePanel:IsShown() then return end
+    if self.queueRevision~=Q.revision then self.queueConfirmArmed=false;self.queueConfirm:SetText("Confirm 1 craft");self.queueResumeArmed=false;self.queueResume:SetText("Review / resume") end
     self.queueRevision=Q.revision;self.queuePriceRevision=ns.Pricing.revision
     local q=Q.State();local lines={}
     local shop=self.queueView=="Shopping"

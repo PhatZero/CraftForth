@@ -42,7 +42,7 @@ function U:BuildDiscovery()
     self.discoveryAction=button(p,"Add to shopping",135,function() self:DiscoveryAction() end);self.discoveryAction:SetPoint("BOTTOMLEFT",12,10)
     self.discoveryQty=CreateFrame("EditBox",nil,p,"InputBoxTemplate");self.discoveryQty:SetSize(55,24);self.discoveryQty:SetNumeric(true);self.discoveryQty:SetMaxLetters(5);self.discoveryQty:SetAutoFocus(false);self.discoveryQty:SetText("1");self.discoveryQty:SetPoint("LEFT",self.discoveryAction,"RIGHT",8,0)
     self.discoveryQty:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
-    self.discoveryHint=label(p);self.discoveryHint:SetPoint("LEFT",self.discoveryQty,"RIGHT",8,0);self.discoveryHint:SetText("Quantity")
+    self.discoveryHint=label(p);self.discoveryHint:SetPoint("LEFT",self.discoveryQty,"RIGHT",8,0);self.discoveryHint:SetText("Quantity (0 clears shopping extra)")
     p:SetScript("OnSizeChanged",function() if p:IsShown() then self:RefreshDiscovery() end end)
     p:Hide()
 end
@@ -117,7 +117,8 @@ function U:RefreshDiscovery()
         if pid==356 then add("fish-ranks","Fishing rank checkpoints","Train first two ranks. Expert: vendor book from Old Man Heming, Booty Bay; Artisan: Nat Pagle quest. Verify eligibility before travel.")
         elseif skill then local hint=ns.Catalog.NextRankHint(pid,skill.maxRank);if hint then add("rank","Next rank: "..hint.cap,"Reference: skill "..hint.requiredSkill..", character level "..hint.requiredLevel..". Confirm at trainer.") end end
     elseif mode=="Camping" then
-        self.discoveryStatus:SetText("Camp fixtures | Crafting & bag readiness | Source and skill hints; live placement cooldowns are not inferred.")
+        local camp,rest=E.CampAura(1229741),E.CampAura(1229739)
+        self.discoveryStatus:SetText("Camp Benefits: "..(camp and (math.floor(camp/60).."m "..camp%60.."s") or "Not observed").." | Welcoming Campfire: "..(rest and (rest.."s") or "Not observed").." | Placement cooldown not inferred.")
         for _,r in ipairs(E.Camp(self)) do
             local lines={r.name.." | "..D.Names[r.pid].." | Skill "..r.skill.." (reference)",r.benefit or "Advanced fixture: inspect in-game tooltip.", "Learning status: "..r.status.." | Current skill: "..tostring(r.rank or "?"),"Bag count: "..tostring(r.held or "?").." | Missing-material estimate: "..money(r.cash)}
             if r.recipe then lines[#lines+1]="Catalog recipe: "..r.recipe.name else lines[#lines+1]="No unique catalog match; open native profession to inspect." end
@@ -174,5 +175,8 @@ function U:DiscoveryTick(elapsed)
     if self.discoveryCheck>0 then return end
     self.discoveryCheck=2
     if self.scan or self.delay then return end
-    self:RefreshDiscovery()
+    local fp=table.concat({I.revision,P.revision,Q.revision,self.liveRevision or 0,tostring(self.session),tostring(self.pid)},":")
+    if fp~=self.discoveryFingerprint or self.discoveryMode=="Camping" or self.discoveryMode=="Perks" then
+        self.discoveryFingerprint=fp;self:RefreshDiscovery()
+    end
 end

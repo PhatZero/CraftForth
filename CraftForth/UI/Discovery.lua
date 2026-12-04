@@ -169,7 +169,7 @@ function U:DiscoveryAction()
     local ok,why
     if action.kind=="shop" then ok=Q.Extra(action.id,qty)
     elseif qty>0 and E.Context(self,action.pid) then
-        local r=A.Recipe(action.id)
+        local r=A.CurrentRecipe(action.id,A.ProfessionContext())
         if r and r.professionID==action.pid and A.Call(C_TradeSkillUI,"IsRecipeProfessionLearned",r.id)==true then ok,why=Q.Add(r,qty) end
     end
     self:Message(ok and "Shopping or crafting queue updated." or tostring(why or "Verify the live profession and recipe first."))

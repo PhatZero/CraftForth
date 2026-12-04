@@ -42,13 +42,13 @@ function E.Tradable(id)
     -- None, bind on equip, bind on use. Other binding types are not assumed sellable.
     return bind==0 or bind==2 or bind==3
 end
-function E.Deposit(id,qty,duration)
+function E.Deposit(id,qty,duration,bagSnapshot)
     if not pos(id) or not pos(qty) or not pos(duration) or duration>3 or not P.open then return nil end
     -- Commodity status takes an ItemLocation, not an item ID. Use an actual bag item.
-    local bags=A.Bags()
+    local bags=bagSnapshot or A.Bags()
     if not bags or not ItemLocation or type(ItemLocation.CreateFromBagAndSlot)~="function" then return nil end
     for _,r in ipairs(bags.items or {}) do
-        if r.itemID==id then
+        if r.itemID==id and r.locked==false then
             local ok,loc=pcall(ItemLocation.CreateFromBagAndSlot,ItemLocation,r.bag,r.slot)
             if ok and loc then
                 local status=A.Call(C_AuctionHouse,"GetItemCommodityStatus",loc)
@@ -68,12 +68,13 @@ function E.Sale(id,qty,opts)
     local cut=opts.cut or P.Cut()
     if not int(cut) or cut>100 then return nil end
     local deposit=opts.deposit
-    if deposit==nil then deposit=E.Deposit(id,qty,opts.duration or 1) end
+    local depositSource=deposit~=nil and "manual" or nil
+    if deposit==nil then deposit=E.Deposit(id,qty,opts.duration or 1,opts.bags);if deposit~=nil then depositSource="live API" end end
     if deposit~=nil and not int(deposit) then return nil end
     local failed=opts.failed or 0;if not int(failed) or failed>100 then return nil end
     local loss=failed==0 and 0 or deposit and deposit*failed
     if loss~=nil and not int(loss) then return nil end
-    local result={vendor=vendor and vendor*qty or nil,vendorSource=vs,ask=ask,trade=trade,deposit=deposit,loss=loss,cut=cut}
+    local result={vendor=vendor and vendor*qty or nil,vendorSource=vs,ask=ask,trade=trade,deposit=deposit,depositSource=depositSource,loss=loss,cut=cut}
     if ask and trade~=false and loss~=nil then
         result.gross=ask.unit*qty
         result.auction=P.Net(result.gross,cut,loss)
@@ -165,7 +166,7 @@ function E.Procure(recipe,qty,stock,producers,opts)
 end
 function E.Evaluate(r,qty,stock,producers,opts)
     opts=opts or {}
-    local directOpts=copy(opts);directOpts.recursive=false
+    local directOpts={};for k,v in pairs(opts) do directOpts[k]=v end;directOpts.recursive=false
     local direct=E.Procure(r,qty,stock,{},directOpts)
     local make=E.Procure(r,qty,stock,producers,opts)
     if not direct or not make then return nil end

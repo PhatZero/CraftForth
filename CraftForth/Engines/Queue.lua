@@ -46,21 +46,32 @@ function Q.Sync()
     elseif old then I.Release(Q.key) end
     bump()
 end
-function Q.Add(recipe,qty)
-    local q=Q.State()
-    if not q or Q.pending or q.inflight then return nil,"Queue unavailable or craft pending." end
-    if q.mode=="leveling" and #q.steps>0 then return nil,"Finish or clear the leveling queue first." end
+local function buildStep(recipe,qty)
     if not recipe or recipe.learned~=true or recipe.schematicComplete~=true or not pos(recipe.id) or not pos(recipe.professionID) or not pos(qty) or qty>10000 then return nil,"Select a verified learned recipe and quantity 1–10000." end
     local req=I.Requirements(recipe.slots,1)
     if not req then return nil,"Choose required reagents in the native UI." end
     local standard=recipe.recipeType==1 and not recipe.special and pos(recipe.outputItemID) and pos(recipe.quantityMin)
     local enchant=recipe.professionID==333 and recipe.recipeType==3
     if not standard and not enchant then return nil,"Unsupported recipe type." end
-    local step={id=recipe.id,name=recipe.name or tostring(recipe.id),professionID=recipe.professionID,req=req,crafts=qty,remaining=qty,
+    return {id=recipe.id,name=recipe.name or tostring(recipe.id),professionID=recipe.professionID,req=req,crafts=qty,remaining=qty,
         output=standard and recipe.outputItemID or nil,amount=standard and recipe.quantityMin or 0,nativeOnly=not standard}
-    if #q.steps>=1000 then return nil,"Queue limit reached." end
-    q.mode="manual";q.block=nil;q.target=nil;q.steps[#q.steps+1]=step;Q.Sync();return true
 end
+function Q.AddBatch(entries)
+    local q=Q.State()
+    if not q or Q.pending or q.inflight then return nil,"Queue unavailable or craft pending." end
+    if q.mode=="leveling" and #q.steps>0 then return nil,"Finish or clear the leveling queue first." end
+    if type(entries)~="table" or #entries==0 or #q.steps+#entries>1000 then return nil,"Queue limit or invalid entries." end
+    local steps={}
+    for _,entry in ipairs(entries) do
+        local step,why=buildStep(entry.recipe,entry.qty)
+        if not step then return nil,why end
+        steps[#steps+1]=step
+    end
+    q.mode="manual";q.block=nil;q.target=nil
+    for _,step in ipairs(steps) do q.steps[#q.steps+1]=step end
+    Q.Sync();return true
+end
+function Q.Add(recipe,qty) return Q.AddBatch({{recipe=recipe,qty=qty}}) end
 function Q.Import(plan,pid,replace)
     local q=Q.State()
     if not q or Q.pending then return nil,"Queue unavailable or craft pending." end

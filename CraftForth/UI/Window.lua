@@ -15,8 +15,14 @@ local function bg(frame,r,g,b,a)
     local t=frame:CreateTexture(nil,"BACKGROUND");t:SetAllPoints();t:SetColorTexture(r,g,b,a or 1);return t
 end
 local function button(parent,text,w,h,fn)
-    local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
-    b:SetSize(w,h or 24);b:SetText(text);b:SetScript("OnClick",fn);return b
+    local b=CreateFrame("Button",nil,parent)
+    b:SetSize(w,h or 24)
+    local normal=b:CreateTexture(nil,"BACKGROUND");normal:SetAllPoints();normal:SetColorTexture(.16,.19,.23,1)
+    local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.85,.70,.40,.16)
+    local line=b:CreateTexture(nil,"ARTWORK");line:SetPoint("BOTTOMLEFT");line:SetPoint("BOTTOMRIGHT");line:SetHeight(1);line:SetColorTexture(.39,.33,.23,1)
+    b:SetNormalFontObject(GameFontHighlightSmall or "GameFontHighlightSmall")
+    b:SetDisabledFontObject(GameFontDisableSmall or "GameFontDisableSmall")
+    b:SetText(text);b:SetScript("OnClick",fn);return b
 end
 local function coin(c)
     if c==nil then return "Unknown" end
@@ -53,6 +59,24 @@ function U:Persist()
     local scale=self.frame:GetEffectiveScale()/UIParent:GetEffectiveScale()
     if x and y and px and py and scale>0 then s.x=x-px/scale;s.y=y-py/scale end;s.width=self.frame:GetWidth();s.height=self.frame:GetHeight()
 end
+function U:RefreshProfessionNav()
+    if not self.profButtons then return end
+    local known=A.KnownProfessions()
+    local ctx=A.ProfessionContext()
+    if self.session and ctx and ctx.id and ctx.skill and ctx.skill>0 and ctx.linked~=true and ctx.guild~=true and ctx.npc~=true then known[ctx.id]=known[ctx.id] or {rank=ctx.skill,maxRank=ctx.maxSkill} end
+    self.known=known
+    local n,first=0,nil
+    for _,p in ipairs(M.Professions) do
+        local b=self.profButtons[p[1]];local k=known[p[1]]
+        if k then
+            first=first or p[1];n=n+1;b:ClearAllPoints();b:SetPoint("TOPLEFT",8,-32-(n-1)*27);b:SetText(p[2].."  "..k.rank);b:Show()
+        else b:Hide() end
+    end
+    if not known[self.pid] and first and not self.session then self.pid=first;self.selected=nil;self.offset=0 end
+    local y=-32-n*27-12
+    self.toolsLabel:ClearAllPoints();self.toolsLabel:SetPoint("TOPLEFT",8,y)
+    for i,b in ipairs({self.materialButton,self.marketButton,self.levelButton,self.queueButton,self.discoveryButton}) do b:ClearAllPoints();b:SetPoint("TOPLEFT",8,y-23-(i-1)*29) end
+end
 function U:OpenProfession(pid)
     if self.HideDiscovery then self:HideDiscovery() end
     if self.HideProfit then self:HideProfit() end
@@ -61,11 +85,11 @@ function U:OpenProfession(pid)
     if self.HideMarket then self:HideMarket() end
     if self.HideMaterials then self:HideMaterials() end
     self:CancelScan()
-    self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false;self.emptyRetries=0
+    self.collapsed={};self.pid=pid;self.selected=nil;self.offset=0;self.qty=1;self.suppress=false;self.emptyRetries=0
     self.filter="Learned";self.filterButton:SetText(self.filter)
     self:RefreshList()
     if InCombatLockdown and InCombatLockdown() then self:Message("Cannot open a profession in combat.");return end
-    local skill=A.Skill(pid)
+    local skill=A.KnownProfessions()[pid]
     local info=A.Call(C_TradeSkillUI,"GetProfessionInfoBySkillLineID",pid)
     local rank=skill and skill.rank
     if not rank or rank<=0 then rank=type(info)=="table" and info.skillLevel end
@@ -88,7 +112,7 @@ function U:BeginScan()
     local ctx,why=A.ProfessionContext()
     if not ctx then self:CancelScan();self:Message("Waiting for profession data ("..tostring(why)..")");self.delay=.5;return end
     if ctx.id~=self.pid then
-        self.pid=ctx.id;self.selected=nil;self.offset=0;self.qty=1;self.live={}
+        self.collapsed={};self.pid=ctx.id;self.selected=nil;self.offset=0;self.qty=1;self.live={}
         self.filter="Learned";self.filterButton:SetText(self.filter)
     end
     local ids,source=A.RecipeIDs()
@@ -146,7 +170,7 @@ function U:RefreshList()
     if not self.frame then return end
     local p
     for _,v in ipairs(M.Professions) do if v[1]==self.pid then p=v[2] end end
-    local skill=A.Skill(self.pid)
+    local skill=(self.known or {})[self.pid] or A.Skill(self.pid)
     local ctx=self.context and self.context.id==self.pid and self.context
     local rank=ctx and ctx.skill or skill and skill.rank
     local max=ctx and ctx.maxSkill or skill and skill.maxRank
@@ -156,12 +180,20 @@ function U:RefreshList()
     self.skillText:SetText(rank and max and (rank.." / "..max) or "Skill unknown")
     self.progress:SetMinMaxValues(0,math.max(1,max or 1));self.progress:SetValue(rank or 0)
     self.rows=M.Filter(M.Rows(self.pid,ctx and self.live or nil),self.search:GetText(),self.filter,settings().favorites,self.pid,rank,self.sort)
-    self.offset=math.max(0,math.min(self.offset,math.max(0,#self.rows-#self.buttons)))
+    self.collapsed=self.collapsed or {}
+    self.displayRows=M.Group(self.rows,self.collapsed)
+    self.offset=math.max(0,math.min(self.offset,math.max(0,#self.displayRows-#self.buttons)))
     self.count:SetText(#self.rows.." recipes")
     for i,b in ipairs(self.buttons) do
-        local r=self.rows[self.offset+i]
+        local r=self.displayRows[self.offset+i]
         b.row=r
-        if r then
+        if r and r.header then
+            b.name:SetText((self.collapsed[r.key] and "+ " or "- ")..r.name)
+            tint(b.name,gold);b.value:SetText(tostring(r.count));b.selection:SetShown(false)
+            b.icon:Hide();b:Show()
+        elseif r then
+            local item=r.live and r.live.outputItemID or r.static and r.static.outputItemID
+            b.icon:SetTexture(r.live and r.live.icon or item and A.Call(C_Item,"GetItemIconByID",item) or 134400);b.icon:Show()
             local favorite=settings().favorites[M.Key(self.pid,r.id)]
             b.name:SetText((favorite and "* " or "")..r.name)
             local learned=r.live and r.live.learned
@@ -175,7 +207,7 @@ function U:RefreshList()
     local chosen
     for _,r in ipairs(self.rows) do if r.id==self.selected then chosen=r;break end end
     if not chosen then chosen=self.rows[1];self.selected=chosen and chosen.id;self.qty=1 end
-    for _,b in ipairs(self.buttons) do if b.row then b.selection:SetShown(b.row.id==self.selected) end end
+    for _,b in ipairs(self.buttons) do if b.row then b.selection:SetShown(not b.row.header and b.row.id==self.selected) end end
     self:Details(chosen)
 end
 function U:Details(row)
@@ -223,8 +255,9 @@ function U:Details(row)
         for i,s in ipairs(slots) do
             local b=self.reagents[i]
             if not b then
-                b=CreateFrame("Button",nil,self.reagentChild);b:SetHeight(25)
-                b.name=label(b);b.name:SetPoint("LEFT",4,0);b.name:SetPoint("RIGHT",-100,0)
+                b=CreateFrame("Button",nil,self.reagentChild);b:SetHeight(30)
+                b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(22,22);b.icon:SetPoint("LEFT",5,0)
+                b.name=label(b);b.name:SetPoint("LEFT",34,0);b.name:SetPoint("RIGHT",-100,0)
                 b.name:SetWordWrap(false)
                 b.count=label(b,"GameFontHighlightSmall");b.count:SetPoint("RIGHT",-4,0)
                 self.reagents[i]=b
@@ -235,6 +268,7 @@ function U:Details(row)
             local need=(s.quantity or 0)*self.qty
             local have=one and counts and (counts[one] or 0)
             b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-y);b:SetPoint("TOPRIGHT",0,-y)
+            b.icon:SetTexture(one and A.Call(C_Item,"GetItemIconByID",one) or 134400)
             b.name:SetText((s.required==false and "Optional: " or "")..table.concat(names," / "))
             b.count:SetText((have~=nil and tostring(have) or "?").." / "..need)
             tint(b.count,have and have>=need and colors.green or have and {1,.35,.35} or nil)
@@ -248,7 +282,7 @@ function U:Details(row)
                     GameTooltip:Show()
                 end)
             end
-            b:Show();y=y+25
+            b:Show();y=y+31
         end
         for i=#slots+1,#self.reagents do self.reagents[i]:Hide() end
         self.reagentChild:SetHeight(math.max(1,y))
@@ -275,12 +309,12 @@ function U:Build()
     local s=settings()
     local f=CreateFrame("Frame","CraftForthWindow",UIParent,"BackdropTemplate")
     self.frame=f
-    f:SetSize(finite(s.width,960,800,1500),finite(s.height,620,530,1000))
+    f:SetSize(finite(s.width,1080,900,1500),finite(s.height,690,600,1000))
     f:SetPoint("CENTER",UIParent,"CENTER",finite(s.x,0,-2000,2000),finite(s.y,0,-2000,2000))
     f:SetScale(finite(s.scale,1,.75,1.5));f:SetClampedToScreen(true);f:SetMovable(true);f:SetResizable(true)
-    if f.SetResizeBounds then f:SetResizeBounds(800,530,1500,1000) elseif f.SetMinResize then f:SetMinResize(800,530) end
+    if f.SetResizeBounds then f:SetResizeBounds(900,600,1500,1000) elseif f.SetMinResize then f:SetMinResize(900,600) end
     f:SetFrameStrata("DIALOG");f:EnableMouse(true);bg(f,.075,.09,.11,1)
-    if f.SetBackdrop then f:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12});f:SetBackdropBorderColor(unpack(gold)) end
+    if f.SetBackdrop then f:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12});f:SetBackdropBorderColor(.34,.30,.23,1) end
     f:Hide()
     local header=CreateFrame("Frame",nil,f);header:SetPoint("TOPLEFT",8,-5);header:SetPoint("TOPRIGHT",-250,-5);header:SetHeight(32)
     header:EnableMouse(true);header:RegisterForDrag("LeftButton");header:SetScript("OnDragStart",function() f:StartMoving() end)
@@ -291,11 +325,11 @@ function U:Build()
     local native=button(f,"Default UI",95,25,function() self:Native() end);native:SetPoint("RIGHT",close,"LEFT",-6,0)
     local auto=button(f,s.autoOpen==false and "Replace: OFF" or "Replace: ON",105,25,function(b) s.autoOpen=s.autoOpen==false;b:SetText(s.autoOpen and "Replace: ON" or "Replace: OFF");if not s.autoOpen then self:Native() else self.suppress=false;self:ClaimNative() end end)
     auto:SetPoint("RIGHT",native,"LEFT",-6,0)
-    local left=CreateFrame("Frame",nil,f);left:SetPoint("TOPLEFT",12,-45);left:SetPoint("BOTTOMLEFT",12,40);left:SetWidth(160);bg(left,.12,.14,.17)
-    local list=CreateFrame("Frame",nil,f);list:SetPoint("TOPLEFT",left,"TOPRIGHT",8,0);list:SetPoint("BOTTOMRIGHT",f,"BOTTOM",35,40);bg(list,.11,.13,.16)
-    local right=CreateFrame("Frame",nil,f);right:SetPoint("TOPLEFT",list,"TOPRIGHT",8,0);right:SetPoint("BOTTOMRIGHT",-12,40);bg(right,.12,.14,.17)
+    local left=CreateFrame("Frame",nil,f);left:SetPoint("TOPLEFT",12,-45);left:SetPoint("BOTTOMLEFT",12,40);left:SetWidth(168);bg(left,.09,.11,.14)
+    local list=CreateFrame("Frame",nil,f);list:SetPoint("TOPLEFT",left,"TOPRIGHT",8,0);list:SetPoint("BOTTOMRIGHT",f,"BOTTOM",35,40);bg(list,.10,.12,.15)
+    local right=CreateFrame("Frame",nil,f);right:SetPoint("TOPLEFT",list,"TOPRIGHT",8,0);right:SetPoint("BOTTOMRIGHT",-12,40);bg(right,.11,.13,.16)
     self.pid=171;self.live={};self.offset=0;self.qty=1;self.filter="Learned";self.sort="Name";self.buttons={};self.reagents={}
-    local nav=label(left,"GameFontNormal");nav:SetPoint("TOPLEFT",8,-8);nav:SetText("PROFESSIONS");tint(nav,gold)
+    local nav=label(left,"GameFontNormal");nav:SetPoint("TOPLEFT",8,-8);nav:SetText("MY PROFESSIONS");tint(nav,gold)
     self.profButtons={}
     for i,p in ipairs(M.Professions) do
         local id,name=p[1],p[2]
@@ -308,6 +342,7 @@ function U:Build()
     self.levelButton=button(left,"Leveling",144,25,function() self:ShowLeveling() end);self.levelButton:SetPoint("TOPLEFT",8,-324)
     self.queueButton=button(left,"Queue / Shopping",144,25,function() self:ShowQueue("Queue") end);self.queueButton:SetPoint("TOPLEFT",8,-351)
     self.discoveryButton=button(left,"Collection / World",144,25,function() self:ShowDiscovery("Collection") end);self.discoveryButton:SetPoint("TOPLEFT",8,-378)
+    self.toolsLabel=label(left,"GameFontNormalSmall");self.toolsLabel:SetText("WORKSPACE");tint(self.toolsLabel,gold)
     self.recipeListPanel=list;self.recipeDetailPanel=right
 
     self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
@@ -330,9 +365,9 @@ function U:Build()
     local area=CreateFrame("Frame",nil,list);area:SetPoint("TOPLEFT",5,-110);area:SetPoint("BOTTOMRIGHT",-5,32);area:EnableMouseWheel(true)
     area:SetScript("OnMouseWheel",function(_,delta) self.offset=self.offset-delta*3;self:RefreshList() end)
     self.area=area
-    self.output=CreateFrame("Button",nil,right);self.output:SetSize(38,38);self.output:SetPoint("TOPLEFT",8,-8)
+    self.output=CreateFrame("Button",nil,right);self.output:SetSize(44,44);self.output:SetPoint("TOPLEFT",8,-8)
     self.icon=self.output:CreateTexture(nil,"ARTWORK");self.icon:SetAllPoints()
-    self.title=label(right,"GameFontNormal");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",7,0);self.title:SetPoint("RIGHT",-8,0);self.title:SetWordWrap(true);tint(self.title,gold)
+    self.title=label(right,"GameFontNormalLarge");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",7,0);self.title:SetPoint("RIGHT",-8,0);self.title:SetWordWrap(true);tint(self.title,gold)
     self.favorite=button(right,"Favorite",90,22,function()
         if not self.row then return end
         local k=M.Key(self.pid,self.row.id);s.favorites[k]=not s.favorites[k] or nil;self:RefreshList()
@@ -340,11 +375,12 @@ function U:Build()
     self.queueQty=CreateFrame("EditBox",nil,right,"InputBoxTemplate");self.queueQty:SetSize(45,22);self.queueQty:SetAutoFocus(false);self.queueQty:SetNumeric(true);self.queueQty:SetMaxLetters(5);self.queueQty:SetText("1");self.queueQty:SetPoint("LEFT",self.favorite,"RIGHT",8,0)
     self.queueQty:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
     self.queueAdd=button(right,"Queue",65,22,function() self:QueueAddSelected() end);self.queueAdd:SetPoint("LEFT",self.queueQty,"RIGHT",5,0)
-    local infoScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");infoScroll:SetPoint("TOPLEFT",8,-76);infoScroll:SetPoint("TOPRIGHT",-28,-76);infoScroll:SetHeight(125)
+    local infoScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");infoScroll:SetPoint("TOPLEFT",10,-87);infoScroll:SetPoint("TOPRIGHT",-28,-87);infoScroll:SetHeight(116)
     local infoChild=CreateFrame("Frame",nil,infoScroll);infoChild:SetSize(200,200);infoScroll:SetScrollChild(infoChild);self.infoChild=infoChild
     self.detail=label(infoChild,"GameFontHighlightSmall");self.detail:SetPoint("TOPLEFT");self.detail:SetPoint("TOPRIGHT");self.detail:SetJustifyV("TOP");self.detail:SetWordWrap(true)
+    local reagentHeader=label(right,"GameFontNormalSmall");reagentHeader:SetPoint("TOPLEFT",infoScroll,"BOTTOMLEFT",0,-7);reagentHeader:SetText("REAGENTS  /  OWNED");tint(reagentHeader,gold)
     local qtyLabel=label(right,"GameFontHighlightSmall");qtyLabel:SetPoint("BOTTOMLEFT",8,94);self.quantityStatus=qtyLabel
-    local reagentScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");reagentScroll:SetPoint("TOPLEFT",infoScroll,"BOTTOMLEFT",0,-6);reagentScroll:SetPoint("BOTTOMRIGHT",right,"BOTTOMRIGHT",-28,113)
+    local reagentScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");reagentScroll:SetPoint("TOPLEFT",infoScroll,"BOTTOMLEFT",0,-25);reagentScroll:SetPoint("BOTTOMRIGHT",right,"BOTTOMRIGHT",-28,113)
     self.reagentChild=CreateFrame("Frame",nil,reagentScroll);self.reagentChild:SetSize(200,1);reagentScroll:SetScrollChild(self.reagentChild)
     local minus=button(right,"-",28,24,function() self.qty=math.max(1,self.qty-1);self:Details(self.row) end);minus:SetPoint("BOTTOMLEFT",8,63);self.minus=minus
     self.quantity=label(right,"GameFontNormal");self.quantity:SetPoint("LEFT",minus,"RIGHT",8,0);self.quantity:SetWidth(40)
@@ -361,24 +397,25 @@ function U:Build()
     local gt=grip:CreateTexture(nil,"ARTWORK");gt:SetAllPoints();gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetScript("OnMouseDown",function() f:StartSizing("BOTTOMRIGHT") end);grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing();self:Persist() end)
     function self:Layout()
-        local n=math.max(1,math.floor(area:GetHeight()/23))
+        local n=math.max(1,math.floor(area:GetHeight()/30))
         self.buttons=self.buttons or {}
         for i=1,n do
             local b=self.buttons[i] or (self.rowPool and self.rowPool[i])
             if b then self.buttons[i]=b;if self.rowPool then self.rowPool[i]=nil end end
             if not b then
-                b=CreateFrame("Button",nil,area);b:SetHeight(22)
-                b.name=label(b,"GameFontHighlightSmall");b.name:SetPoint("LEFT",4,0);b.name:SetPoint("RIGHT",-75,0);b.name:SetWordWrap(false)
+                b=CreateFrame("Button",nil,area);b:SetHeight(29)
+                b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(23,23);b.icon:SetPoint("LEFT",5,0)
+                b.name=label(b,"GameFontHighlightSmall");b.name:SetPoint("LEFT",34,0);b.name:SetPoint("RIGHT",-75,0);b.name:SetWordWrap(false)
                 b.value=label(b,"GameFontHighlightSmall");b.value:SetPoint("RIGHT",-4,0)
                 b.selection=b:CreateTexture(nil,"BACKGROUND");b.selection:SetAllPoints();b.selection:SetColorTexture(.30,.24,.13,1)
-                b:SetScript("OnClick",function(btn) if btn.row then self.selected=btn.row.id;self.qty=1;self:RefreshList() end end)
+                b:SetScript("OnClick",function(btn) if btn.row then if btn.row.header then self.collapsed[btn.row.key]=not self.collapsed[btn.row.key] else self.selected=btn.row.id;self.qty=1 end;self:RefreshList() end end)
                 b:SetScript("OnEnter",function(btn) if btn.row and GameTooltip then
                     local id=btn.row.live and btn.row.live.outputItemID or btn.row.static and btn.row.static.outputItemID
                     if id then GameTooltip:SetOwner(btn,"ANCHOR_RIGHT");pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..id);GameTooltip:Show() end
                 end end);b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
                 self.buttons[i]=b
             end
-            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*23);b:SetPoint("TOPRIGHT",0,-(i-1)*23)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*30);b:SetPoint("TOPRIGHT",0,-(i-1)*23)
         end
         for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.rowPool=self.rowPool or {};self.rowPool[i]=self.buttons[i];self.buttons[i]=nil end
         infoChild:SetWidth(math.max(100,infoScroll:GetWidth()));infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4))
@@ -393,12 +430,13 @@ function U:Build()
         if not self.intentionalHide and not self.mapHidden and not self.combatHidden and self.nativeState then self:Close() end
     end)
     if type(UISpecialFrames)=="table" then table.insert(UISpecialFrames,"CraftForthWindow") end
-    self:Message("Open a learned profession. Use All to browse reference recipes.")
+    self:RefreshProfessionNav()
+    self:Message("Select a learned profession to begin.")
 end
 function U:Show()
     self:Build()
     if (InCombatLockdown and InCombatLockdown()) or (WorldMapFrame and WorldMapFrame:IsShown()) then return end
-    self.suppress=false;self.frame:Show()
+    self.suppress=false;self:RefreshProfessionNav();self.frame:Show()
     if self.session then self:BeginScan();if settings().autoOpen~=false then self:ClaimNative() end end
 end
 function U:Toggle()
@@ -441,6 +479,7 @@ function U:Start()
     mapHook()
     table.insert(A.listeners,function(event)
         mapHook()
+        if event=="PLAYER_LOGIN" or event=="SKILL_LINES_CHANGED" or event=="TRADE_SKILL_SHOW" then self:RefreshProfessionNav() end
         if event=="PLAYER_LOGIN" and self.StartMinimap then self:StartMinimap() end
         if event=="PLAYER_REGEN_DISABLED" then
             if self.frame:IsShown() then self.combatHidden=true;self.frame:Hide() end

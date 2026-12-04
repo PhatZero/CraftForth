@@ -30,3 +30,6 @@
 
 - Add recipe profitability rankings, cash versus economic cost, vendor/AH comparisons, ROI, margins, deposit scenarios and supply observations.
 - Add recursive procurement estimates, optional cached account recipes and atomic multi-step queue import.
+
+- Add profitability scanner with economic profit, cash gain, ROI, margins, break-even asks, vendor/AH comparisons and deposit scenarios.
+- Add recursive procurement and atomically queue verified craft sequences; include cached character opportunities as reference only.

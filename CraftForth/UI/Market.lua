@@ -14,6 +14,7 @@ function U:BuildMarket()
     local house=button(p,P.house=="faction" and "Faction house" or "Neutral house",120,function(b) if P.SetHouse(P.house=="faction" and "neutral" or "faction") then b:SetText(P.house=="faction" and "Faction house" or "Neutral house");self:RefreshMarket() end end);house:SetPoint("TOPLEFT",12,-43)
     local scan=button(p,"Scan selected AH",145,function() local ok,err=P.BeginScan(P.house);if not ok then self:Message(err) end;self:RefreshMarket() end);scan:SetPoint("LEFT",house,"RIGHT",6,0)
     local cancel=button(p,"Cancel",70,function() P.Cancel();self:RefreshMarket() end);cancel:SetPoint("LEFT",scan,"RIGHT",6,0)
+    local profit=button(p,"Profitability",105,function() self:ShowProfit() end);profit:SetPoint("LEFT",cancel,"RIGHT",6,0)
     local help=label(p);help:SetPoint("TOPLEFT",12,-75);help:SetPoint("TOPRIGHT",-12,-75);help:SetText("Select the actual auction house you are visiting before scanning.");help:SetWordWrap(true)
     self.marketStatus=label(p);self.marketStatus:SetPoint("TOPLEFT",12,-101);self.marketStatus:SetPoint("TOPRIGHT",-12,-101);self.marketStatus:SetWordWrap(true)
     local l=label(p);l:SetPoint("TOPLEFT",12,-143);l:SetText("Item ID")
@@ -35,6 +36,7 @@ function U:BuildMarket()
     p:Hide()
 end
 function U:ShowMarket()
+    if self.HideProfit then self:HideProfit() end
     if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end
     if not self.frame or not self.frame:IsShown() then return end

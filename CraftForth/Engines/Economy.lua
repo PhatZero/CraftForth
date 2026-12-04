@@ -10,6 +10,7 @@ local function add(t,k,n) local v=(t[k] or 0)+n;t[k]=v~=0 and v or nil end
 function E.Recipe(r,cached)
     if type(r)~="table" or r.learned~=true or r.schematicComplete~=true or (not cached and r.currentSchematicComplete==false) or r.recipeType~=1 or r.special or not pos(r.id) or not pos(r.professionID) or not pos(r.outputItemID) or not pos(r.quantityMin) then return nil end
     if r.hasCooldown==true or (type(r.cooldownRemaining)=="number" and r.cooldownRemaining>0) or r.disabled==true then return nil end
+    if type(r.slots)~="table" then return nil end
     -- Optional or alternative reagent choices are not automatically selected.
     local req={}
     for _,s in ipairs(r.slots or {}) do
@@ -65,11 +66,13 @@ function E.Sale(id,qty,opts)
     local vendor,vs=P.VendorSell(id)
     local ask=E.Ask(id,opts);local trade=E.Tradable(id)
     local cut=opts.cut or P.Cut()
+    if not int(cut) or cut>100 then return nil end
     local deposit=opts.deposit
     if deposit==nil then deposit=E.Deposit(id,qty,opts.duration or 1) end
     if deposit~=nil and not int(deposit) then return nil end
     local failed=opts.failed or 0;if not int(failed) or failed>100 then return nil end
     local loss=failed==0 and 0 or deposit and deposit*failed
+    if loss~=nil and not int(loss) then return nil end
     local result={vendor=vendor and vendor*qty or nil,vendorSource=vs,ask=ask,trade=trade,deposit=deposit,loss=loss,cut=cut}
     if ask and trade~=false and loss~=nil then
         result.gross=ask.unit*qty
@@ -173,14 +176,14 @@ function E.Evaluate(r,qty,stock,producers,opts)
     local profit=revenue~=nil and make.value~=nil and revenue-make.value or nil
     local breakeven
     if make.value~=nil and sale.loss~=nil and sale.cut<100 then breakeven=math.ceil((make.value+sale.loss)*100/(100-sale.cut)/(r.amount*qty)) end
-    return {recipe=r,qty=qty,output=r.amount*qty,breakEven=breakeven,upfront=make.cash~=nil and sale.deposit~=nil and make.cash+sale.deposit or nil,direct=direct,plan=make,sale=sale,revenue=revenue,profit=profit,
+    return {recipe=r,qty=qty,output=r.amount*qty,breakEven=breakeven,upfront=make.cash~=nil and (sale.preferred=="Vendor" or sale.preferred=="Vendor only priced") and make.cash or (make.cash~=nil and sale.deposit~=nil and make.cash+sale.deposit or nil),direct=direct,plan=make,sale=sale,revenue=revenue,profit=profit,
         cashGain=revenue~=nil and make.cash~=nil and revenue-make.cash or nil,
         roi=profit and make.value>0 and profit/make.value*100 or nil,margin=profit and revenue>0 and profit/revenue*100 or nil,
         conditional=r.cached or make.conditional or sale.conditional or (sale.vendorSource=="reference" and sale.preferred~="Auction" and sale.preferred~="Auction estimate")}
 end
 function E.Sort(rows,mode)
     table.sort(rows,function(a,b)
-        local function metric(x) if mode=="ROI" then return x.roi elseif mode=="Cash gain" then return x.cashGain elseif mode=="Cash cost" then return x.plan.cash and -x.plan.cash else return x.profit end end
+        local function metric(x) if mode=="Margin" then return x.margin elseif mode=="ROI" then return x.roi elseif mode=="Cash gain" then return x.cashGain elseif mode=="Cash cost" then return x.plan.cash and -x.plan.cash else return x.profit end end
         local x,y=metric(a),metric(b)
         if x~=y then if x==nil then return false elseif y==nil then return true else return x>y end end
         if a.recipe.name~=b.recipe.name then return a.recipe.name<b.recipe.name end

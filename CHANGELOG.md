@@ -1,3 +1,9 @@
+# 1.0a4 — Profession book and crafting redesign
+
+- Detect learned professions, replace the profession book entry point, and retain native fallback.
+- Group recipes by observed native category with collapsible headers; unknown categories remain explicit.
+- Restyle crafting controls, add recipe/reagent icons and dynamic character-specific navigation.
+
 # 1.0a3 — Live profession detection repair
 
 - Normalize parent and child skill lines, use positive skill/max pairs and verified native list membership.

@@ -57,6 +57,7 @@ function U:Native()
     -- Never hide or manipulate the native profession frame in this initial QA build.
 end
 function U:OpenProfession(pid)
+    if self.HideDiscovery then self:HideDiscovery() end
     if self.HideProfit then self:HideProfit() end
     if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end
@@ -249,10 +250,10 @@ function U:Build()
     local s=settings()
     local f=CreateFrame("Frame","CraftForthWindow",UIParent,"BackdropTemplate")
     self.frame=f
-    f:SetSize(finite(s.width,960,800,1500),finite(s.height,620,500,1000))
+    f:SetSize(finite(s.width,960,800,1500),finite(s.height,620,530,1000))
     f:SetPoint("CENTER",UIParent,"CENTER",finite(s.x,0,-2000,2000),finite(s.y,0,-2000,2000))
     f:SetScale(finite(s.scale,1,.75,1.5));f:SetClampedToScreen(true);f:SetMovable(true);f:SetResizable(true)
-    if f.SetResizeBounds then f:SetResizeBounds(800,500,1500,1000) elseif f.SetMinResize then f:SetMinResize(800,500) end
+    if f.SetResizeBounds then f:SetResizeBounds(800,530,1500,1000) elseif f.SetMinResize then f:SetMinResize(800,530) end
     f:SetFrameStrata("DIALOG");f:EnableMouse(true);bg(f,.075,.09,.11,1)
     if f.SetBackdrop then f:SetBackdrop({edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12});f:SetBackdropBorderColor(unpack(gold)) end
     f:Hide()
@@ -280,6 +281,7 @@ function U:Build()
     self.marketButton=button(left,"Market",144,25,function() self:ShowMarket() end);self.marketButton:SetPoint("TOPLEFT",8,-297)
     self.levelButton=button(left,"Leveling",144,25,function() self:ShowLeveling() end);self.levelButton:SetPoint("TOPLEFT",8,-324)
     self.queueButton=button(left,"Queue / Shopping",144,25,function() self:ShowQueue("Queue") end);self.queueButton:SetPoint("TOPLEFT",8,-351)
+    self.discoveryButton=button(left,"Collection / World",144,25,function() self:ShowDiscovery("Collection") end);self.discoveryButton:SetPoint("TOPLEFT",8,-378)
     self.recipeListPanel=list;self.recipeDetailPanel=right
 
     self.heading=label(list,"GameFontNormalLarge");self.heading:SetPoint("TOPLEFT",8,-8);tint(self.heading,gold)
@@ -395,6 +397,7 @@ function U:Start()
         if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
         if self.LevelingTick then self:LevelingTick(elapsed) end
         if self.ProfitTick then self:ProfitTick(elapsed) end
+        if self.DiscoveryTick then self:DiscoveryTick(elapsed) end
         if self.queuePanel and self.queuePanel:IsShown() and (self.queueRevision~=ns.Queue.revision or self.queuePriceRevision~=ns.Pricing.revision) then self:RefreshQueue() end
     end)
     local function mapHook()

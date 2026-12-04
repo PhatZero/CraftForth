@@ -36,6 +36,7 @@ function U:BuildMarket()
     p:Hide()
 end
 function U:ShowMarket()
+    if self.HideDiscovery then self:HideDiscovery() end
     if self.HideProfit then self:HideProfit() end
     if self.HideQueue then self:HideQueue() end
     if self.HideLeveling then self:HideLeveling() end

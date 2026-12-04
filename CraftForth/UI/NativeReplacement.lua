@@ -3,8 +3,8 @@ local U,A=ns.UI,ns.API
 local function combat() return InCombatLockdown and InCombatLockdown() end
 local function shown(f) return f and f.IsShown and f:IsShown() end
 local function own(c)
-    if not c or c.linked~=false or c.guild==true or c.npc==true or c.guildMember==true then return false end
-    local skill=A.Skill(c.id)
+    if not c or c.linked==true or c.guild==true or c.npc==true or c.guildMember==true then return false end
+    local skill=A.KnownProfessions()[c.id]
     return skill and skill.rank>0 or type(c.skill)=="number" and c.skill>0
 end
 -- Keep the native session alive. Never call Hide on it to claim the display.
@@ -52,6 +52,13 @@ function U:Native()
     self.suppress=true;self.mapHidden=false;self.combatHidden=false
     self:RestoreNative()
     self.intentionalHide=true;self.frame:Hide();self.intentionalHide=nil
+    if not self.session and not combat() then
+        self.bookBypass=true
+        if type(ProfessionsBookFrame_LoadUI)=="function" then pcall(ProfessionsBookFrame_LoadUI) end
+        local book=_G.ProfessionsBookFrame
+        if book and type(ShowUIPanel)=="function" then pcall(ShowUIPanel,book) elseif book then book:Show() end
+        self.bookBypass=shown(book) or nil
+    end
 end
 function U:Close()
     self.suppress=true;self.mapHidden=false;self.combatHidden=false
@@ -65,14 +72,26 @@ function U:Close()
 end
 function U:NativeTick()
     if self.nativeRestorePending and not combat() then self:RestoreNative() end
+    if combat() or (WorldMapFrame and WorldMapFrame:IsShown()) then return end
+    local book=_G.ProfessionsBookFrame
+    if not shown(book) then self.bookBypass=nil end
+    if shown(book) and not self.bookBypass then
+        if type(HideUIPanel)=="function" then pcall(HideUIPanel,book) else pcall(book.Hide,book) end
+        if not shown(book) then self:Show();self:RefreshProfessionNav() end
+    end
+    local native=_G.ProfessionsFrame
+    if shown(native) and not self.session then
+        self.suppress=false;self.session=true;self:Show()
+    end
     if not self.session or self.suppress then return end
-    if combat() then return end
     if self.nativeState and not shown(self.nativeState.frame) then self:RestoreNative();return end
     if self.frame:IsShown() and not self.mapHidden and not self.combatHidden then
         local ctx=A.ProfessionContext()
-        if ctx and not own(ctx) then
+        if ctx and (ctx.linked==true or ctx.guild==true or ctx.npc==true or ctx.guildMember==true) then
             self:Native();self:Message("Linked or unsupported profession view: use Default UI.");return
         end
         if ctx then self:ClaimNative() end
+    elseif shown(native) and not self.suppress and not self.mapHidden and not self.combatHidden then
+        self:Show()
     end
 end

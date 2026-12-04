@@ -1,6 +1,6 @@
 local addonName, ns = ...
 ns = ns or {}
-ns.version = "1.0a2"
+ns.version = "1.0a3"
 ns.schemaVersion = 1
 
 function ns.InitializeDB(existing)
@@ -64,6 +64,7 @@ frame:SetScript("OnEvent", function(self, event, name)
             for _,row in ipairs(ns.errors) do ns.Print(row.message.." (x"..row.count..")") end
             return
         end
+        if message=="refresh" and ns.UI then ns.UI:RefreshProfession();return end
         if message=="native" and ns.UI then ns.UI:Native();return end
         if message=="version" then ns.Print(ns.version.." (local QA)");return end
         local discoveryModes={collection="Collection",gathering="Gathering",camping="Camping",perks="Perks"}

@@ -33,3 +33,6 @@
 
 - Add profitability scanner with economic profit, cash gain, ROI, margins, break-even asks, vendor/AH comparisons and deposit scenarios.
 - Add recursive procurement and atomically queue verified craft sequences; include cached character opportunities as reference only.
+
+- Add observed recipe collection, teaching-item acquisition hints, specialization checks, gathering zone references and queue shopping links.
+- Add camping fixture browser, live camp aura and held-item cooldown timers, Merchant's Favor and read-only profession Legacy perks.

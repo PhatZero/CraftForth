@@ -99,6 +99,13 @@ end
 function M.Price(row)
     local req=M.SimpleRequirements(row.live)
     if not req then return nil end
+    if ns.Pricing then
+        local opts={allowAuctionator=ns.db.settings.auctionatorFallback==true}
+        local plan=ns.Pricing.RecipeCost(req,{},opts)
+        local qty=row.live.quantityMin
+        local out=qty and ns.Pricing.Quote(row.live.outputItemID,qty,opts)
+        return plan and plan.value,out and out.unitCopper*qty or nil
+    end
     local cost=0
     for id,n in pairs(req) do local p=ns.API.AuctionatorPrice(id);if not p then return nil end;cost=cost+p.unitCopper*n end
     local output=ns.API.AuctionatorPrice(row.live.outputItemID)

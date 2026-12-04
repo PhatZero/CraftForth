@@ -1,0 +1,65 @@
+local ns={db={settings={}},API={},Inventory={},Pricing={}}
+local I,A,P=ns.Inventory,ns.API,ns.Pricing
+I.character={reservations={}};I.identity={key="A"}
+local counts={[1]=4}
+function I.Requirements(slots,n) local r={};for _,s in ipairs(slots) do if s.required and #s.options==1 then local id=s.options[1].itemID;r[id]=(r[id] or 0)+s.quantity*n else return nil end end;return r end
+function I.Reserve(k,r) I.character.reservations[k]=r end
+function I.Release(k) I.character.reservations[k]=nil end
+function I.UnlockedCounts() return counts end
+function I.BagCounts() return counts end
+function I.AvailableCounts(c,except) local r={};for id,n in pairs(c) do for k,v in pairs(I.character.reservations) do if k~=except then n=n-(v[id] or 0) end end;r[id]=math.max(0,n) end;return r end
+function A.Call(t,k,...) if t and t[k] then return t[k](...) end end
+function P.Buy(id,n) if id==1 then return {cost=n*10,units=n,source="native",freshness="fresh"} end end
+GetServerTime=function() return 1000 end
+C_TradeSkillUI={IsRecipeProfessionLearned=function() return true end}
+local ctx={id=171,skill=1,maxSkill=75}
+A.ProfessionContext=function() return ctx end
+local function recipe(id,mat,n,out,amount)
+return {id=id,professionID=171,name="Recipe "..id,learned=true,schematicComplete=true,recipeType=1,outputItemID=out,quantityMin=amount,slots={{required=true,quantity=n,options={{itemID=mat}}}}} end
+local a=recipe(10,1,2,2,1)
+local b=recipe(11,2,1,3,1)
+A.Recipe=function(id) return id==10 and a or id==11 and b end
+local requests=0
+A.RequestCraft=function(id,n,pid,enabled,reservation) assert(n==1 and reservation=="craft_queue");requests=requests+1;return enabled or nil,"blocked" end
+assert(loadfile("CraftForth/Engines/Queue.lua"))("CraftForth",ns)
+local Q=ns.Queue
+assert(Q.Add(a,3));assert(Q.Add(b,3))
+local q=Q.State()
+assert(I.character.reservations[Q.key][1]==6 and not I.character.reservations[Q.key][2])
+local shop=Q.Shopping();assert(shop.cost==20 and shop.rows[1].missing==2)
+assert(Q.Move(2,-1));assert(I.character.reservations[Q.key][2]==3)
+assert(Q.Shopping().cost==nil);assert(Q.Move(1,1))
+assert(Q.Extra(1,2));assert(Q.Shopping().rows[1].required==8)
+assert(Q.Extra(1,0))
+Q.RecordStock();counts[1]=6;Q.RecordStock()
+assert(q.received[1]==2 and Q.Shopping().cost==0)
+assert(Q.RecordSpend(20) and q.spend==20)
+Q.eventReady=true
+assert(Q.CraftNext(true));assert(q.inflight and requests==1)
+assert(not Q.CraftNext(true));assert(not Q.Remove(1))
+Q.Event("UNIT_SPELLCAST_START","player","cast1",10)
+Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","other",10)
+assert(Q.pending and q.steps[1].remaining==3)
+Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","cast1",10)
+assert(not Q.pending and not q.inflight and q.steps[1].remaining==2)
+Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","cast1",10)
+assert(q.steps[1].remaining==2)
+assert(Q.CraftNext(true))
+Q.Event("UNIT_SPELLCAST_INTERRUPTED","player","cast2",10)
+assert(not Q.pending and not q.inflight and q.steps[1].remaining==2)
+assert(Q.CraftNext(true));Q.pending=nil
+assert(not Q.CraftNext(true));assert(Q.Resume())
+assert(Q.NativeConfirm() and q.steps[1].remaining==1)
+assert(Q.Clear() and not I.character.reservations[Q.key])
+local plan={start=1,target=3,reached=3,mode="Cheapest",status="complete",steps={
+{id=10,name="A",professionID=171,req={[1]=2},crafts=2,amount=1,output=2,from=1,to=2},
+{id=11,name="B",professionID=171,req={[2]=1},crafts=1,amount=1,output=3,from=2,to=3}}}
+assert(Q.Import(plan,171,false));assert(not Q.Import(plan,171,false));assert(not Q.Move(1,1))
+assert(Q.ConfirmCast(10,"cast3"));assert(q.steps[1].remaining==1)
+assert(Q.ReconcileSkill(171,2));assert(q.steps[1].id==11)
+assert(Q.ConfirmCast(11,"cast4"));Q.ReconcileSkill(171,2);assert(q.block)
+assert(Q.ReconcileSkill(171,3));assert(#q.steps==0 and not I.character.reservations[Q.key])
+assert(Q.Add(a,2));local saved=I.character;I.character={reservations={}};I.identity={key="B"};Q.Tick();assert(#Q.State().steps==0)
+I.character=saved;I.identity={key="A"};Q.Tick();assert(#Q.State().steps==1)
+assert(Q.Clear())
+print("Queue and shopping tests passed")

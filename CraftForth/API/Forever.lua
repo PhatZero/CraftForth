@@ -144,6 +144,11 @@ function A.Recipe(id)
     local out = {id=id,professionID=positive(field(owner,"professionID")),name=str(field(info,"name")),icon=positive(field(info,"icon")),
         learned=bool(field(info,"learned")),disabled=bool(field(info,"disabled")),canCraft=bool(field(info,"craftable")),canCreateMultiple=bool(field(info,"canCreateMultiple")),disabledReason=str(field(info,"disabledReason")),special=field(info,"isEnchantingRecipe")==true or field(info,"isSalvageRecipe")==true or field(info,"isGatheringRecipe")==true or field(info,"isRecraft")==true or field(info,"isDummyRecipe")==true or field(info,"supportsQualities")==true,difficulty=integer(field(info,"relativeDifficulty")),
         craftable=integer(call(C_TradeSkillUI,"GetCraftableCount",id)),slots={},schematicComplete=false}
+    local remaining=call(C_TradeSkillUI,"GetRecipeCooldown",id)
+    out.cooldownRemaining=number(remaining)
+    out.hasCooldown=bool(field(info,"hasCooldown"))
+    out.canSkillUp=bool(field(info,"canSkillUp"))
+    out.numSkillUps=integer(field(info,"numSkillUps"))
     if type(schematic) ~= "table" then return out,"schematic_unavailable" end
     out.outputItemID=positive(field(schematic,"outputItemID"))
     out.quantityMin=positive(field(schematic,"quantityMin"))

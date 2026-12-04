@@ -98,7 +98,7 @@ function U:RefreshDiscovery()
                 if st.station then lines[#lines+1]="Station: "..st.station end
                 for _,v in ipairs(st.tools or {}) do lines[#lines+1]="Tool: "..v end
             else lines[#lines+1]="No catalog source available." end
-            if r.live and r.live.learned then local cd=E.Cooldown(r.live);if cd~=nil and (cd>0 or r.live.hasCooldown) then lines[#lines+1]="Live cooldown: "..math.ceil(cd).." seconds" end end
+            if r.live and r.live.learned and (r.live.hasCooldown or (r.live.cooldownRemaining or 0)>0) then local cd=E.Cooldown(r.live);if cd~=nil and (cd>0 or r.live.hasCooldown) then lines[#lines+1]="Live cooldown: "..math.ceil(cd).." seconds" end end
             add("recipe:"..r.id,r.name.." | "..r.status,table.concat(lines,"\n"),actions.id and actions or nil)
         end
         for _,v in ipairs(E.Specializations(pid)) do add("spec:"..v.name,"Specialization: "..v.name,v.known==true and "Known in spellbook" or v.known==false and "Not observed as known" or "Unknown; verify in native UI") end
@@ -118,11 +118,12 @@ function U:RefreshDiscovery()
         elseif skill then local hint=ns.Catalog.NextRankHint(pid,skill.maxRank);if hint then add("rank","Next rank: "..hint.cap,"Reference: skill "..hint.requiredSkill..", character level "..hint.requiredLevel..". Confirm at trainer.") end end
     elseif mode=="Camping" then
         local camp,rest=E.CampAura(1229741),E.CampAura(1229739)
-        self.discoveryStatus:SetText("Camp Benefits: "..(camp and (math.floor(camp/60).."m "..camp%60.."s") or "Not observed").." | Welcoming Campfire: "..(rest and (rest.."s") or "Not observed").." | Placement cooldown not inferred.")
+        self.discoveryStatus:SetText("Camp Benefits: "..(camp and (math.floor(camp/60).."m "..camp%60.."s") or "Not observed").." | Welcoming Campfire: "..(rest and (rest.."s") or "Not observed").." | Held fixture cooldowns shown when available.")
         for _,r in ipairs(E.Camp(self)) do
             local lines={r.name.." | "..D.Names[r.pid].." | Skill "..r.skill.." (reference)",r.benefit or "Advanced fixture: inspect in-game tooltip.", "Learning status: "..r.status.." | Current skill: "..tostring(r.rank or "?"),"Bag count: "..tostring(r.held or "?").." | Missing-material estimate: "..money(r.cash)}
+            if r.cooldown~=nil then lines[#lines+1]="Held item cooldown: "..r.cooldown.." seconds (live API; not camp lifetime)" end
             if r.recipe then lines[#lines+1]="Catalog recipe: "..r.recipe.name else lines[#lines+1]="No unique catalog match; open native profession to inspect." end
-            if r.req then for _,id in ipairs(sorted(r.req)) do lines[#lines+1]=M.ItemName(id).." × "..r.req[id].." ("..r.source..")" end end
+            if r.req then local missing=I.Missing(r.req);for _,id in ipairs(sorted(r.req)) do local m=missing and missing[id];lines[#lines+1]=M.ItemName(id).." × "..r.req[id].." | Missing "..tostring(m and m.missing or "?").." ("..r.source..")" end end
             if r.live then local cd=E.Cooldown(r.live);if cd then lines[#lines+1]="Recipe cooldown: "..math.ceil(cd).." seconds (not placement cooldown)" end end
             local action=r.live and r.live.learned==true and {kind="craft",pid=r.pid,id=r.live.id} or nil
             add("camp:"..r.pid..":"..r.name,r.name.." | "..D.Names[r.pid].." "..r.skill,table.concat(lines,"\n"),action)

@@ -162,10 +162,11 @@ function U:RenderLeveling()
             for _,id in ipairs(sorted(plan.purchasedSurplus)) do lines[#lines+1]=M.ItemName(id).." × "..plan.purchasedSurplus[id].." (purchase surplus)" end
         else
             lines[#lines+1]="\nLEVELING ROUTE"
+            local rankShown={}
             for _,s in ipairs(plan.steps) do
-                if s.from>=plan.cap and (s.from==plan.cap or s.from==75 or s.from==150 or s.from==225) then lines[#lines+1]="TRAIN NEXT RANK before crafting beyond "..s.from end
+                if s.from>=plan.cap and (s.from==plan.cap or s.from==75 or s.from==150 or s.from==225) and not rankShown[s.from] then lines[#lines+1]="TRAIN NEXT RANK before crafting beyond "..s.from;rankShown[s.from]=true end
                 if s.learn then lines[#lines+1]="LEARN: "..s.name.." (trainer hint; verify in game)" end
-                lines[#lines+1]=s.from.."–"..s.to.."  "..s.name.." × "..s.crafts.."  ["..s.color.."]"..(s.conditional and " conditional" or s.nativeOnly and " native UI" or "")
+                lines[#lines+1]=(s.preparation and ("PREP at "..s.from) or (s.from.."–"..s.to)).."  "..s.name.." × "..s.crafts.."  ["..s.color.."]"..(s.conditional and " conditional" or s.nativeOnly and " native UI" or "")
                 if s.station then lines[#lines+1]="  Station: "..s.station end
                 if s.tools and #s.tools>0 then lines[#lines+1]="  Tools: "..table.concat(s.tools,", ") end
             end
@@ -187,5 +188,5 @@ function U:LevelingNext()
     self.search:SetText("");self.selected=step.id;self.offset=0;self.qty=1;self:RefreshList()
     for i,row in ipairs(self.rows or {}) do if row.id==step.id then self.offset=math.max(0,i-1);break end end
     self:RefreshList()
-    if step.nativeOnly then self:Message("Use Default UI for this recipe; progress is tracked from actual skill.") else self:Message("Next: "..step.name.."; craft to skill "..step.to..", then reopen Leveling.") end
+    if step.nativeOnly then self:Message("Use Default UI for this recipe; progress is tracked from actual skill.") elseif step.preparation then self:Message("Prepare "..step.crafts.." × "..step.name..", then reopen Leveling.") else self:Message("Next: "..step.name.."; craft to skill "..step.to..", then reopen Leveling.") end
 end

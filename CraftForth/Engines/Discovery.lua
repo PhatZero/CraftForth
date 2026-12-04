@@ -86,6 +86,8 @@ function E.CampRecipe(pid,name)
         if rn==n or rn==n.."kit" or iname==n or iname==n.."kit" then matches[#matches+1]=r end
     end
     if #matches==1 then return matches[1] end
+    local output=D.CampItems[name]
+    if output then for _,r in ipairs(matches) do if r.outputItemID==output then return r end end end
 end
 function E.Camp(U)
     local out={}
@@ -112,12 +114,13 @@ function E.Camp(U)
         if learned==true then status="Learned" elseif learned==false then status="Missing" elseif ob and ob.learned==true then status="Cached learned" end
         local req,source
         if live and live.schematicComplete then req=I.Requirements(live.slots,1);source="live"
-        elseif r and r.complete then req={};for _,m in ipairs(r.reagents or {}) do req[m.itemID]=(req[m.itemID] or 0)+m.quantity end;source="reference" end
+        elseif r and r.complete then req={};for _,m in ipairs(r.reagents or {}) do req[m.itemID]=(req[m.itemID] or 0)+m.quantity end;source="reference"
+        elseif D.CampMaterials[name] then req=D.CampMaterials[name];source="guide reference" end
         local cost=req and P.RecipeCost(req,free or {},{allowAuctionator=ns.db.settings.auctionatorFallback==true})
-        local output=live and live.outputItemID or r and r.outputItemID
+        local output=live and live.outputItemID or r and r.outputItemID or D.CampItems[name]
         local held=output and bags and (bags[output] or 0)
         local cooldown=held and held>0 and E.ItemCooldown(output) or nil
-        out[#out+1]={pid=pid,skill=rank,name=name,benefit=v[4],recipe=r,live=live,status=status,rank=skill and skill.rank,req=req,source=source,cash=free and cost and cost.cash or nil,held=held,cooldown=cooldown}
+        out[#out+1]={pid=pid,skill=rank,name=name,benefit=v[4],recipe=r,live=live,status=status,rank=skill and skill.rank,req=req,source=source,cash=free and cost and cost.cash or nil,held=held,cooldown=cooldown,acquisition=D.CampSources[name] or (rank<=20 and "Camping 101: "..D.Names[pid] or nil)}
     end
     return out
 end

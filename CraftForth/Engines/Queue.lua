@@ -48,7 +48,7 @@ function Q.Sync()
 end
 function Q.Add(recipe,qty)
     local q=Q.State()
-    if not q or Q.pending then return nil,"Queue unavailable or craft pending." end
+    if not q or Q.pending or q.inflight then return nil,"Queue unavailable or craft pending." end
     if q.mode=="leveling" and #q.steps>0 then return nil,"Finish or clear the leveling queue first." end
     if not recipe or recipe.learned~=true or recipe.schematicComplete~=true or not pos(recipe.id) or not pos(recipe.professionID) or not pos(qty) or qty>10000 then return nil,"Select a verified learned recipe and quantity 1–10000." end
     local req=I.Requirements(recipe.slots,1)
@@ -68,20 +68,21 @@ function Q.Import(plan,pid,replace)
     if type(plan)~="table" or not pos(pid) or type(plan.steps)~="table" or #plan.steps==0 or #plan.steps>1000 or not int(plan.start) or not int(plan.target) or not int(plan.reached) then return nil,"No valid leveling route." end
     local steps={}
     for _,s in ipairs(plan.steps) do
+        if not valid(s.req) then return nil,"Missing recipe requirements." end
         local r=copy(s);r.req=copy(s.req);r.remaining=s.crafts;r.amount=s.amount
         if r.professionID~=pid or not stepOK(r) or not int(r.from) or not int(r.to) or (not r.preparation and r.to<=r.from) then return nil,"Invalid leveling recipe data." end
         steps[#steps+1]=r
     end
-    q.mode="leveling";q.steps=steps;q.target=plan.target;q.reached=plan.reached;q.origin=plan.start;q.pid=pid
+    q.mode="leveling";q.steps=steps;q.inflight=nil;q.target=plan.target;q.reached=plan.reached;q.origin=plan.start;q.pid=pid
     q.strategy=plan.mode;q.planStatus=plan.status;q.block=nil;q.history={};q.received={};q.spend=0
     Q.Sync();return true
 end
 function Q.Clear()
     local q=Q.State();if not q or Q.pending then return false end
-    q.steps={};q.mode="manual";q.block=nil;q.target=nil;q.pid=nil;q.history={};q.received={};q.spend=0;Q.Sync();return true
+    q.steps={};q.mode="manual";q.inflight=nil;q.block=nil;q.target=nil;q.pid=nil;q.history={};q.received={};q.spend=0;Q.Sync();return true
 end
 function Q.Remove(index)
-    local q=Q.State();if not q or Q.pending or q.mode~="manual" or not pos(index) or not q.steps[index] then return false end
+    local q=Q.State();if not q or Q.pending or q.inflight or q.mode~="manual" or not pos(index) or not q.steps[index] then return false end
     table.remove(q.steps,index);Q.Sync();return true
 end
 function Q.Move(index,delta)
@@ -143,17 +144,21 @@ function Q.CheckRecipe(s)
 end
 function Q.CraftNext(enabled)
     local q=Q.State();local s=q and q.steps[1]
-    if not s or Q.pending then return nil,"No ready queue step or a craft is pending." end
+    if not s or Q.pending or q.inflight then return nil,"No ready queue step or a craft is pending; review any unconfirmed cast." end
     if q.block or s.remaining<=0 then return nil,q.block or "Waiting for confirmed skill." end
     local r,why=Q.CheckRecipe(s)
     if not r then return nil,why end
     if s.nativeOnly or r.recipeType~=1 then return nil,"Use native UI for this recipe; matching cast events or manual confirmation track it." end
     if not Q.eventReady then return nil,"Cast tracking event unavailable; use native UI." end
     -- Only one requested craft per hardware click. No timer or event sends a cast.
-    Q.pending={id=s.id,step=s,at=now(),guid=nil};bump()
+    Q.pending={id=s.id,step=s,at=now(),guid=nil};q.inflight=true;bump()
     local ok,err=A.RequestCraft(s.id,1,s.professionID,enabled,Q.key)
-    if not ok then Q.pending=nil;bump();return nil,err end
+    if not ok then Q.pending=nil;q.inflight=nil;bump();return nil,err end
     return true
+end
+function Q.Resume()
+    local q=Q.State();if not q or Q.pending or not q.inflight then return false end
+    q.inflight=nil;Q.message=nil;bump();return true
 end
 function Q.NativeConfirm()
     local q=Q.State();local s=q and q.steps[1]
@@ -161,25 +166,27 @@ function Q.NativeConfirm()
     if not Q.CheckRecipe(s) then return false end
     -- Explicit human confirmation, never automatically inferred from bags.
     if q.mode=="leveling" and not s.preparation then return false end
-    s.remaining=s.remaining-1
+    q.inflight=nil;s.remaining=s.remaining-1
     if s.remaining==0 then finish(q,"player confirmed native craft") else Q.Sync() end
     return true
 end
 function Q.Event(event,unit,guid,spell)
+    if type(issecretvalue)=="function" and (issecretvalue(unit) or issecretvalue(guid) or issecretvalue(spell)) then return end
     if unit~="player" or type(guid)~="string" or guid=="" or not pos(spell) then return end
     local q=Q.State();local s=q and q.steps[1]
     if event=="UNIT_SPELLCAST_SUCCEEDED" then
-        if Q.pending and Q.pending.id==spell then
+        if Q.seen and Q.seen[guid] then return end
+        if Q.pending and Q.pending.id==spell and (not Q.pending.guid or Q.pending.guid==guid) then
             local p=Q.pending
-            Q.pending=nil
+            Q.pending=nil;q.inflight=nil
             if p.step==s and (not p.guid or p.guid==guid) then Q.ConfirmCast(spell,guid) end
             bump()
-        elseif not Q.pending and s and s.id==spell and Q.CheckRecipe(s) then
+        elseif not Q.pending and q and not q.inflight and s and s.id==spell and Q.CheckRecipe(s) then
             Q.ConfirmCast(spell,guid)
         end
     elseif event=="UNIT_SPELLCAST_START" and Q.pending and Q.pending.id==spell then Q.pending.guid=guid
     elseif (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" or event=="UNIT_SPELLCAST_FAILED_QUIET") and Q.pending and Q.pending.id==spell then
-        if not Q.pending.guid or Q.pending.guid==guid then Q.pending=nil;bump() end
+        if not Q.pending.guid or Q.pending.guid==guid then Q.pending=nil;if q then q.inflight=nil end;bump() end
     end
 end
 function Q.Extra(id,n)
@@ -233,7 +240,7 @@ function Q.Tick()
         local t=now();if t and Q.pending.at and t-Q.pending.at>60 then Q.pending=nil;Q.message="Cast confirmation timed out; verify queue before retry.";bump() end
     end
     local s=q.steps[1]
-    if s and q.mode=="leveling" and not Q.pending then
+    if s and q.mode=="leveling" and not Q.pending and not q.inflight then
         local c=context(s.professionID)
         if c then Q.ReconcileSkill(s.professionID,c.skill) end
     end

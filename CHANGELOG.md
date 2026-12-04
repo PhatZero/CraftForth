@@ -1,3 +1,9 @@
+# 1.0a5 — Crafting queue batches and clearer progress
+
+- Craft available quantity for the current step in one native batch request; retain Craft 1.
+- Show next recipe, requested batch progress, confirmed crafts and remaining quantities; display blocking reasons.
+- Leveling batches are bounded by remaining skill points and trained cap; no unattended next-recipe casting.
+
 # 1.0a4 — Profession book and crafting redesign
 
 - Detect learned professions, replace the profession book entry point, and retain native fallback.

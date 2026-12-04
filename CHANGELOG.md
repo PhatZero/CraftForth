@@ -27,3 +27,6 @@
 
 - Add persistent manual and leveling queues, dependency-aware material reservations, live shopping deficits, acquisition tracking and explicit spend recording.
 - Add queue craft requests, matching cast tracking, skill-based advancement, manual confirmation and guarded recovery.
+
+- Add recipe profitability rankings, cash versus economic cost, vendor/AH comparisons, ROI, margins, deposit scenarios and supply observations.
+- Add recursive procurement estimates, optional cached account recipes and atomic multi-step queue import.

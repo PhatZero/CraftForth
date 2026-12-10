@@ -310,7 +310,7 @@ end
 -- Actions are intentionally not called by any event/timer. The future UI must invoke
 -- from a direct hardware click. Do not pretend pcall grants protected permissions.
 function A.RequestCraft(id,quantity,pid,enabled,reservation)
-    if ns.Queue and ns.Queue.pending and reservation~=ns.Queue.key then return nil,"Queue craft pending" end
+    if ns.Queue and (ns.Queue.run or ns.Queue.pending) and reservation~=ns.Queue.key then return nil,"Queue craft pending" end
     if not positive(id) or not positive(quantity) then return nil,"invalid_request" end
     if not has(_G,"InCombatLockdown") then return nil,"combat_state_unavailable" end
     local combat=call(_G,"InCombatLockdown")

@@ -1,3 +1,10 @@
+# 1.0a11 — Premium materials and inventory workspace
+
+- Replace inventory debug text with reusable gold-trimmed material cards and framed item icons.
+- Show aligned bag, reserved, and free quantities; retain unknown values and cached storage provenance.
+- Add direct Inventory, Recipe, Characters and Reservations tabs, structured summaries, source tooltips and item-based pagination.
+- Include reservation-only materials in inventory; search by item, ID or source. Preserve native-style recipe list and crafting queues.
+
 # 1.0a10 — Native-style recipe browser
 
 - Default to a compact category-based, single-line recipe list, difficulty-colored names and small item icons.

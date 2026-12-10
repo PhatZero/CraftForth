@@ -57,7 +57,7 @@ for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a9" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a10" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle
@@ -140,11 +140,15 @@ for _,pid in ipairs({197,171,164,185}) do
     while U.scan do U:ScanTick() end
     assert(#U.rows==2 and U.live[990001].learned and U.live[990002].professionID==pid and not U.live[990003])
     assert(U.rank==150 and U.scanReport:find("2 learned",1,true))
-    assert(#U.displayRows==3 and U.displayRows[1].header and U.displayRows[1].state=="unknown")
-    ns.db.settings.craftingUI.groupByCategory=true;U:RefreshList()
+    assert(ns.db.settings.craftingUI.recipeListMode=="native")
     assert(#U.displayRows==4 and U.displayRows[1].header and U.displayRows[1].name=="Armor")
+    assert(U.buttons[1]:GetHeight()==27 and not U.buttons[2].difficulty:IsShown())
+    ns.db.settings.craftingUI.recipeListMode="status";U:Layout()
+    assert(#U.displayRows==3 and U.displayRows[1].header and U.displayRows[1].state=="unknown")
+    assert(U.buttons[1]:GetHeight()==41)
+    ns.db.settings.craftingUI.recipeListMode="native";U:Layout()
     U.collapsed[U.displayRows[1].key]=true;U:RefreshList();assert(#U.displayRows==3 and #U.rows==2)
-    ns.db.settings.craftingUI.groupByCategory=false;U:Close()
+    ns.db.settings.craftingUI.recipeListMode="native";U:Close()
 end
 C_TradeSkillUI=nil
 ProfessionsBookFrame=new(UIParent);ProfessionsBookFrame:Show();U:NativeTick();assert(not ProfessionsBookFrame:IsShown() and U.frame:IsShown())

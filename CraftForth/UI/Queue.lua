@@ -150,12 +150,13 @@ function U:RefreshQueue()
     else
         local remaining=0;for _,r in ipairs(q.steps) do remaining=remaining+r.remaining end
         local status
-        if Q.pending then local b=Q.pending;status="CRAFTING  "..b.done.." / "..b.requested.." confirmed in this batch"
+        if Q.pending then local b=Q.pending;status="CRAFTING  "..b.done.." / "..b.requested.." confirmed in this batch"..(not Q.run and b.automatic and " | Stop after batch" or "")
+        elseif Q.run then status="Batch complete; checking next recipe..."
         elseif q.inflight then status=Q.message or "Review unconfirmed cast before continuing."
         elseif q.block then status=q.block
         elseif s and s.nativeOnly then status="Use Default UI for this recipe."
         elseif s and limit==0 then status=Q.message or reason or "No crafts available. Check reagents, tools and reservations."
-        elseif s then status=Q.message or ("Ready: "..limit.." craft(s) available. Craft "..limit.." runs this step's available batch.")
+        elseif s then status=Q.message or ("Ready: "..limit.." craft(s) available. Start queue continues in order.")
         else status=Q.message or "Queue is empty." end
         self.queueStatus:SetText((q.mode=="leveling" and ("Target "..tostring(q.target).." | projected to "..tostring(q.reached).." | ") or "")..#q.steps.." steps | "..remaining.." crafts remaining\n"..(s and ("Next: "..s.name.." | "..(s.crafts-s.remaining).." / "..s.crafts.." completed\n") or "")..status)
         for i,r in ipairs(q.steps) do

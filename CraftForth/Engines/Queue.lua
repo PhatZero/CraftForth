@@ -10,6 +10,11 @@ local function equal(a,b) for k,v in pairs(a or {}) do if not b or b[k]~=v then 
 local function valid(t) if type(t)~="table" then return false end;for k,n in pairs(t) do if not pos(k) or not int(n) then return false end end;return true end
 local function bump() Q.revision=Q.revision+1 end
 local function now() local t=A.Call(_G,"GetServerTime");return pos(t) and t or nil end
+local function clock() local t=A.Call(_G,"GetTime");return type(t)=="number" and t>=0 and t or now() end
+function Q.Stop(reason)
+    if not Q.run then return false end
+    Q.run=nil;Q.message=reason or (Q.pending and "Stopping after current batch." or "Queue paused.");bump();return true
+end
 function Q.State()
     if not I.character then return nil end
     local q=I.character.craftQueue
@@ -58,7 +63,7 @@ local function buildStep(recipe,qty)
 end
 function Q.AddBatch(entries)
     local q=Q.State()
-    if not q or Q.pending or q.inflight then return nil,"Queue unavailable or craft pending." end
+    if not q or Q.run or Q.pending or q.inflight then return nil,"Stop the queue before editing." end
     if q.mode=="leveling" and #q.steps>0 then return nil,"Finish or clear the leveling queue first." end
     if type(entries)~="table" or #entries==0 or #q.steps+#entries>1000 then return nil,"Queue limit or invalid entries." end
     local steps={}
@@ -74,7 +79,7 @@ end
 function Q.Add(recipe,qty) return Q.AddBatch({{recipe=recipe,qty=qty}}) end
 function Q.Import(plan,pid,replace)
     local q=Q.State()
-    if not q or Q.pending then return nil,"Queue unavailable or craft pending." end
+    if not q or Q.run or Q.pending or q.inflight then return nil,"Stop the queue and resolve pending crafts before replacing." end
     if #q.steps>0 and not replace then return nil,"Clear the existing queue or explicitly replace it." end
     if type(plan)~="table" or not pos(pid) or type(plan.steps)~="table" or #plan.steps==0 or #plan.steps>1000 or not int(plan.start) or not int(plan.target) or not int(plan.reached) then return nil,"No valid leveling route." end
     local steps={}
@@ -91,11 +96,11 @@ function Q.Import(plan,pid,replace)
     Q.Sync();return true
 end
 function Q.Clear()
-    local q=Q.State();if not q or Q.pending then return false end
+    local q=Q.State();if not q or Q.run or Q.pending then return false end
     Q.message=nil;q.steps={};q.mode="manual";q.inflight=nil;q.block=nil;q.target=nil;q.pid=nil;q.history={};q.received={};q.spend=0;Q.Sync();return true
 end
 function Q.Remove(index)
-    local q=Q.State();if not q or Q.pending or q.inflight or q.mode~="manual" or not pos(index) or not q.steps[index] then return false end
+    local q=Q.State();if not q or Q.run or Q.pending or q.inflight or q.mode~="manual" or not pos(index) or not q.steps[index] then return false end
     table.remove(q.steps,index);Q.Sync();return true
 end
 function Q.Move(index,delta)
@@ -165,8 +170,9 @@ function Q.BatchLimit(s,r,ctx,q)
     if q.mode=="leveling" and not s.preparation then limit=math.min(limit,math.max(0,s.to-ctx.skill),math.max(0,ctx.maxSkill-ctx.skill)) end
     return limit,why
 end
-function Q.CraftNext(enabled,batch)
+function Q.CraftNext(enabled,batch,automatic)
     local q=Q.State();local s=q and q.steps[1]
+    if Q.run and not automatic then return nil,"Queue is already running." end
     if not s or Q.pending or q.inflight then return nil,"No ready queue step or a craft is pending; review any unconfirmed cast." end
     if q.block or s.remaining<=0 then return nil,q.block or "Waiting for confirmed skill." end
     local r,ctx=Q.CheckRecipe(s)
@@ -182,11 +188,29 @@ function Q.CraftNext(enabled,batch)
         if limit<1 then return nil,why or "No crafts available: check materials, tools and reservations." end
         quantity=limit
     end
-    -- One native batch request per hardware click. Never dispatch another recipe from an event.
-    Q.message=nil;Q.pending={id=s.id,step=s,at=now(),guid=nil,requested=quantity,done=0};q.inflight=true;bump()
+    -- Normal native API only; client may require hardware input. No bypass or retry.
+    Q.message=nil;Q.pending={id=s.id,step=s,at=now(),started=clock(),guid=nil,requested=quantity,done=0,automatic=automatic==true};q.inflight=true;bump()
     local ok,err=A.RequestCraft(s.id,quantity,s.professionID,enabled,Q.key)
     if not ok then Q.pending=nil;q.inflight=nil;Q.message=tostring(err);bump();return nil,err end
     return true,quantity
+end
+function Q.StartRun(enabled)
+    local q=Q.State()
+    if not q or #q.steps==0 or Q.run or Q.pending or q.inflight then return nil,"No ready queue or review required." end
+    Q.run={owner=I.identity.key,enabled=enabled};Q.owner=I.identity.key
+    local ok,n=Q.CraftNext(enabled,true,true)
+    if not ok then Q.Stop(tostring(n));return nil,n end
+    return true,n
+end
+local function readyForNext()
+    if A.Call(_G,"InCombatLockdown")~=false then return false,"Combat or combat state unavailable." end
+    local speed=A.Call(_G,"GetUnitSpeed","player")
+    if type(speed)~="number" or speed>0 then return false,"Movement or movement state unavailable." end
+    if type(UnitCastingInfo)~="function" or type(UnitChannelInfo)~="function" then return false,"Cast state unavailable." end
+    local ok,cast=pcall(UnitCastingInfo,"player");local ok2,channel=pcall(UnitChannelInfo,"player")
+    if not ok or not ok2 or (type(issecretvalue)=="function" and (issecretvalue(cast) or issecretvalue(channel))) then return false,"Cast state unavailable." end
+    if cast or channel then return nil,"Waiting for current cast to end." end
+    return true
 end
 function Q.Resume()
     local q=Q.State();if not q or Q.pending or not q.inflight then return false end
@@ -194,7 +218,7 @@ function Q.Resume()
 end
 function Q.NativeConfirm()
     local q=Q.State();local s=q and q.steps[1]
-    if not s or Q.pending or s.remaining<=0 then return false end
+    if not s or Q.run or Q.pending or s.remaining<=0 then return false end
     if not Q.CheckRecipe(s) then return false end
     -- Explicit human confirmation, never automatically inferred from bags.
     if q.mode=="leveling" and not s.preparation then return false end
@@ -215,17 +239,22 @@ function Q.Event(event,unit,guid,spell)
                 p.done=p.done+1;p.guid=nil;p.at=now()
                 if p.done>=p.requested then
                     Q.pending=nil;q.inflight=nil;Q.message="Batch complete: "..p.done.."/"..p.requested.." crafts confirmed."
+                    if Q.run then
+                        -- Let native batch stop and bag updates settle before starting another.
+                        local t=clock();Q.run.nextAt=t and t+.8;Q.run.deadline=t and t+8
+                        if not t then Q.Stop("Paused: timer unavailable.") end
+                    end
                 end
             else
-                Q.pending=nil;Q.message="Unexpected queue change; review unfinished batch."
+                Q.pending=nil;Q.Stop("Unexpected queue change; review unfinished batch.");Q.message="Unexpected queue change; review unfinished batch."
             end
             bump()
         elseif not Q.pending and q and not q.inflight and s and s.id==spell and Q.CheckRecipe(s) then
             Q.ConfirmCast(spell,guid)
         end
-    elseif event=="UNIT_SPELLCAST_START" and Q.pending and Q.pending.id==spell then Q.pending.guid=guid;Q.pending.stoppedAt=nil;Q.pending.at=now()
+    elseif event=="UNIT_SPELLCAST_START" and Q.pending and Q.pending.id==spell then Q.pending.guid=guid;Q.pending.stoppedAt=nil;Q.pending.at=now();Q.pending.started=nil
     elseif (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" or event=="UNIT_SPELLCAST_FAILED_QUIET") and Q.pending and Q.pending.id==spell then
-        if not Q.pending.guid or Q.pending.guid==guid then local p=Q.pending;Q.pending=nil;q.inflight=nil;Q.message="Interrupted: "..p.done.."/"..p.requested.." crafts confirmed.";bump() end
+        if not Q.pending.guid or Q.pending.guid==guid then local p=Q.pending;Q.pending=nil;q.inflight=nil;Q.Stop();Q.message="Interrupted: "..p.done.."/"..p.requested.." crafts confirmed.";bump() end
     end
 end
 function Q.Extra(id,n)
@@ -273,18 +302,36 @@ end
 function Q.Tick()
     local q=Q.State()
     if not q then return end
-    if Q.owner~=I.identity.key then Q.owner=I.identity.key;Q.pending=nil;Q.Sync() end
+    if Q.owner~=I.identity.key then Q.Stop("Character changed.");Q.owner=I.identity.key;Q.pending=nil;Q.Sync() end
     if Q.inventoryRevision~=I.revision then Q.inventoryRevision=I.revision;Q.RecordStock();bump() end
     if Q.pending then
         local t=now();local p=Q.pending
-        if t and p.stoppedAt and t-p.stoppedAt>=2 then
-            Q.pending=nil;q.inflight=nil;Q.message="Batch stopped: "..p.done.."/"..p.requested.." crafts confirmed. Check remaining quantity.";bump()
-        elseif t and p.at and t-p.at>60 then Q.pending=nil;Q.message="Cast confirmation timed out ("..p.done.."/"..p.requested.."); verify queue before retry.";bump() end
+        local c=clock()
+        if p.automatic and p.started and p.done==0 and c and c-p.started>=8 and not p.guid then
+            Q.pending=nil;Q.Stop("No cast confirmation. Review / resume, then click Start queue.");q.inflight=true;bump()
+        elseif t and p.stoppedAt and t-p.stoppedAt>=2 then
+            Q.pending=nil;q.inflight=nil;Q.Stop();Q.message="Batch stopped: "..p.done.."/"..p.requested.." crafts confirmed. Check remaining quantity.";bump()
+        elseif t and p.at and t-p.at>60 then Q.pending=nil;Q.Stop();Q.message="Cast confirmation timed out ("..p.done.."/"..p.requested.."); verify queue before retry.";bump() end
     end
     local s=q.steps[1]
     if s and q.mode=="leveling" and not Q.pending and not q.inflight then
         local c=context(s.professionID)
         if c then Q.ReconcileSkill(s.professionID,c.skill) end
+    end
+    local run=Q.run
+    if run and not Q.pending and not q.inflight then
+        if #q.steps==0 then Q.Stop("Queue complete: all saved steps finished.");return end
+        local t=clock()
+        if not t or not run.nextAt then Q.Stop("Paused: queue timing unavailable.");return end
+        if t<run.nextAt then return end
+        if q.block then Q.Stop(q.block);return end
+        local ready,why=readyForNext()
+        if ready==nil and t<run.deadline then return end
+        if ready~=true then Q.Stop(why);return end
+        if not context(q.steps[1].professionID) then Q.Stop("Open the next profession, then click Start queue.");return end
+        run.nextAt=nil;run.deadline=nil
+        local ok,err=Q.CraftNext(run.enabled,true,true)
+        if not ok then Q.Stop("Paused: "..tostring(err)..". Click Start queue to continue.");return end
     end
 end
 function Q.Start()
@@ -292,7 +339,16 @@ function Q.Start()
     for _,e in ipairs(A.registered or {}) do if e=="UNIT_SPELLCAST_SUCCEEDED" then Q.eventReady=true end end
     table.insert(A.listeners,function(event,...)
         if event:match("^UNIT_SPELLCAST_") then Q.Event(event,...)
-        elseif event=="UPDATE_TRADESKILL_CAST_STOPPED" and Q.pending then Q.pending.stoppedAt=now();bump() end
+        elseif event=="UPDATE_TRADESKILL_CAST_STOPPED" and Q.pending then Q.pending.stoppedAt=now();bump()
+        elseif event=="TRADE_SKILL_CLOSE" or event=="PLAYER_REGEN_DISABLED" or event=="PLAYER_LOGOUT" then Q.Stop("Queue paused: profession closed, combat, or logout.")
+        elseif event=="ADDON_ACTION_BLOCKED" or event=="ADDON_ACTION_FORBIDDEN" then
+            local addon,fn=...
+            if addon=="CraftForth" and Q.pending and Q.run then
+                local p=Q.pending;Q.Stop("Client blocked crafting. Click Start queue to continue.")
+                if p.done==0 and not p.guid then local q=Q.State();Q.pending=nil;if q then q.inflight=nil end end
+                bump()
+            end
+        end
     end)
     local frame=CreateFrame("Frame");local elapsed=0
     frame:SetScript("OnUpdate",function(_,dt) elapsed=elapsed+dt;if elapsed>=.25 then elapsed=0;Q.Tick() end end)

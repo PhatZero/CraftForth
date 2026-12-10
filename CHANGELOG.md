@@ -1,3 +1,9 @@
+# 1.0a10 — Native-style recipe browser
+
+- Default to a compact category-based, single-line recipe list, difficulty-colored names and small item icons.
+- Show available quantities only when verified; keep native-only actions distinct and hide zero-count clutter.
+- Keep the larger availability-first layout as an optional saved view. Preserve recipe details, pricing, leveling, reservations and queues.
+
 # 1.0a9 — Availability-first recipe browser
 
 - Group learned recipes by ready, native crafting, missing materials, unavailable and unverified status; preserve optional category view.

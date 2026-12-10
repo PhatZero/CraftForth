@@ -98,6 +98,8 @@ local function settings()
     if type(s.favorites)~="table" then s.favorites={} end
     if s.customCraft==nil then s.customCraft=true end
     if s.autoOpen==nil then s.autoOpen=true end
+    -- New default follows the game profession browser; the expanded status view is opt-in.
+    if s.recipeListMode~="native" and s.recipeListMode~="status" then s.recipeListMode="native" end
     return s
 end
 local function finite(v,default,min,max)
@@ -246,7 +248,8 @@ function U:RefreshList()
     end
     self.rows=M.Filter(rows,self.search:GetText(),self.filter,settings().favorites,self.pid,rank,self.sort)
     self.collapsed=self.collapsed or {}
-    self.displayRows=settings().groupByCategory and M.Group(self.rows,self.collapsed) or M.AvailabilityGroups(self.rows,self.collapsed)
+    local nativeStyle=settings().recipeListMode=="native"
+    self.displayRows=nativeStyle and M.Group(self.rows,self.collapsed) or M.AvailabilityGroups(self.rows,self.collapsed)
     self.readySummary:SetText(active and stock and (ready.." ready"..(native>0 and ("  •  "..native.." native") or "")) or "Availability not verified")
     tint(self.readySummary,ready>0 and availabilityColors.ready or muted)
     self.offset=math.max(0,math.min(self.offset,math.max(0,#self.displayRows-#self.buttons)))
@@ -267,13 +270,25 @@ function U:RefreshList()
             b.name:SetText((favorite and "* " or "")..r.name)
             local learned=r.live and r.live.learned
             local c=M.Color(r,rank)
-            tint(b.name,learned==true and ivory or muted)
-            b.name:ClearAllPoints();b.name:SetPoint("LEFT",42,7);b.name:SetPoint("RIGHT",-8,7)
             local av=r.availability or {state="unknown",text="Reference"}
-            local status=av.state=="nativeReady" and ("Native UI  ·  "..av.count) or av.text
-            b.value:ClearAllPoints();b.value:SetPoint("BOTTOMRIGHT",-8,5);b.value:SetText(status);tint(b.value,availabilityColors[av.state] or muted)
-            b.difficulty:SetText(c and (c:sub(1,1):upper()..c:sub(2)) or "");tint(b.difficulty,colors[c] or muted)
-            b.difficulty:Show();b.stateBG:Show();b.headerBG:Hide();b.rowBG:Show();b.iconMount:Show()
+            b.name:ClearAllPoints();b.value:ClearAllPoints()
+            if nativeStyle then
+                -- Native-style single row: difficulty colored name, quantity only when usable.
+                tint(b.name,learned==true and (colors[c] or ivory) or muted)
+                b.name:SetPoint("LEFT",36,0);b.name:SetPoint("RIGHT",-66,0)
+                b.value:SetPoint("RIGHT",-7,0)
+                local status=av.state=="ready" and tostring(av.count) or av.state=="nativeReady" and (tostring(av.count).." (UI)") or av.state=="unlearned" and "Unlearned" or av.state=="blocked" and av.text=="Cooldown" and "Cooldown" or ""
+                b.value:SetText(status);tint(b.value,availabilityColors[av.state] or muted)
+                b.difficulty:Hide();b.stateBG:Hide();b.rowBG:Hide()
+            else
+                tint(b.name,learned==true and ivory or muted)
+                b.name:SetPoint("LEFT",42,7);b.name:SetPoint("RIGHT",-8,7)
+                local status=av.state=="nativeReady" and ("Native UI  ·  "..av.count) or av.text
+                b.value:SetPoint("BOTTOMRIGHT",-8,5);b.value:SetText(status);tint(b.value,availabilityColors[av.state] or muted)
+                b.difficulty:SetText(c and (c:sub(1,1):upper()..c:sub(2)) or "");tint(b.difficulty,colors[c] or muted)
+                b.difficulty:Show();b.stateBG:Show();b.rowBG:Show()
+            end
+            b.headerBG:Hide();b.iconMount:Show()
             b.selection:SetShown(r.id==self.selected)
             b:Show()
         else b:Hide() end
@@ -465,9 +480,9 @@ function U:Build()
         local i=1;for k,v in ipairs(sorts) do if v==self.sort then i=k end end
         self.sort=sorts[i%#sorts+1];b:SetText(self.sort);self:RefreshList()
     end);sort:SetPoint("LEFT",filter,"RIGHT",4,0)
-    local group=button(list,s.groupByCategory and "By type" or "By status",86,24,function(b)
-        s.groupByCategory=not s.groupByCategory;b:SetText(s.groupByCategory and "By type" or "By status");self.offset=0;self:RefreshList()
-    end);group:SetPoint("LEFT",sort,"RIGHT",4,0)
+    local group=button(list,s.recipeListMode=="native" and "Classic list" or "By status",86,24,function(b)
+        s.recipeListMode=s.recipeListMode=="native" and "status" or "native";b:SetText(s.recipeListMode=="native" and "Classic list" or "By status");self.offset=0;self:Layout()
+    end);group:SetPoint("LEFT",sort,"RIGHT",4,0);self.groupButton=group
     self.readySummary=label(list,"GameFontHighlightSmall");self.readySummary:SetPoint("TOPLEFT",10,-111);self.readySummary:SetPoint("TOPRIGHT",-10,-111);self.readySummary:SetWordWrap(false)
     self.count=label(list,"GameFontHighlightSmall");self.count:SetPoint("BOTTOMLEFT",8,9)
     local prev=button(list,"<",28,21,function() self.offset=math.max(0,self.offset-#self.buttons);self:RefreshList() end);prev:SetPoint("BOTTOMRIGHT",-40,5)
@@ -516,7 +531,10 @@ function U:Build()
     local gt=grip:CreateTexture(nil,"ARTWORK");gt:SetAllPoints();gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetScript("OnMouseDown",function() f:StartSizing("BOTTOMRIGHT") end);grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing();self:Persist() end)
     function self:Layout()
-        local n=math.max(1,math.floor(area:GetHeight()/43))
+        local nativeStyle=settings().recipeListMode=="native"
+        local stride=nativeStyle and 29 or 43
+        self.groupButton:SetText(nativeStyle and "Classic list" or "By status")
+        local n=math.max(1,math.floor(area:GetHeight()/stride))
         self.buttons=self.buttons or {}
         for i=1,n do
             local b=self.buttons[i] or (self.rowPool and self.rowPool[i])
@@ -535,11 +553,18 @@ function U:Build()
                 b:SetScript("OnClick",function(btn) if btn.row then if btn.row.header then self.collapsed[btn.row.key]=not self.collapsed[btn.row.key] else self.selected=btn.row.id;self.qty=1 end;self:RefreshList() end end)
                 b:SetScript("OnEnter",function(btn) if btn.row and GameTooltip then
                     local id=btn.row.live and btn.row.live.outputItemID or btn.row.static and btn.row.static.outputItemID
-                    if id then GameTooltip:SetOwner(btn,"ANCHOR_RIGHT");pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..id);GameTooltip:Show() end
+                    if not btn.row.header then
+                        GameTooltip:SetOwner(btn,"ANCHOR_RIGHT")
+                        if id then pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..id) elseif GameTooltip.SetText then GameTooltip:SetText(btn.row.name) end
+                        local av=btn.row.availability
+                        if av and GameTooltip.AddLine then GameTooltip:AddLine(av.state=="nativeReady" and ("Native UI: "..av.count.." available") or av.text,unpack(availabilityColors[av.state] or muted)) end
+                        GameTooltip:Show()
+                    end
                 end end);b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
                 self.buttons[i]=b
             end
-            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*43);b:SetPoint("TOPRIGHT",0,-(i-1)*43)
+            b:SetHeight(stride-2);b.iconMount:SetSize(nativeStyle and 24 or 32,nativeStyle and 24 or 32)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*stride);b:SetPoint("TOPRIGHT",0,-(i-1)*stride)
         end
         for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.rowPool=self.rowPool or {};self.rowPool[i]=self.buttons[i];self.buttons[i]=nil end
         infoChild:SetWidth(math.max(100,infoScroll:GetWidth()))

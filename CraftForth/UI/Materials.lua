@@ -138,13 +138,15 @@ function U:MaterialRecords()
         end
         return records,#records.." characters  •  Recorded profession and recipe observations"
     else
+        local unlocked=I.UnlockedCounts()
         for _,key in ipairs(sortedKeys(char.reservations)) do
             for _,id in ipairs(sortedKeys(char.reservations[key])) do
                 local name=M.ItemName(id);local sources=I.Sources(id)
                 if matches(query,name,id,sources) or string.find(string.lower(key),query,1,true) then
                     local line1,line2,detail=sourceSummary(sources)
+                    local free=unlocked and math.max(0,(unlocked[id] or 0)-I.Reserved(id))
                     detail[#detail+1]="Reservation: "..key
-                    records[#records+1]={name=name,id=id,metrics={metric("PLAN QTY",char.reservations[key][id],gold),metric("ALL RESERVED",I.Reserved(id),gold),metric("FREE",nil,muted)},line1="Plan: "..key,line2=line1,detail=detail}
+                    records[#records+1]={name=name,id=id,metrics={metric("PLAN QTY",char.reservations[key][id],gold),metric("ALL RESERVED",I.Reserved(id),gold),metric("FREE",free,freeColor(free))},line1="Plan: "..key,line2=line1,detail=detail}
                 end
             end
         end
@@ -242,6 +244,7 @@ function U:BuildMaterials()
 end
 function U:HideMaterials()
     if self.materials then self.materials:Hide() end
+    if self.materialButton and self.materialButton.fill then self.materialButton.fill:SetColorTexture(.16,.19,.23,1) end
     if self.recipeListPanel then self.recipeListPanel:Show();self.recipeDetailPanel:Show() end
 end
 function U:ShowMaterials()
@@ -252,7 +255,7 @@ function U:ShowMaterials()
     if not self.frame or not self.frame:IsShown() then return end
     if self.HideMarket then self:HideMarket() end
     self:BuildMaterials();self.recipeListPanel:Hide();self.recipeDetailPanel:Hide()
-    self.materials:Show();self:RefreshMaterials()
+    self.materials:Show();if self.materialButton and self.materialButton.fill then self.materialButton.fill:SetColorTexture(.30,.24,.13,1) end;self:RefreshMaterials()
 end
 function U:RefreshMaterials()
     if not self.matBody or not self.materials:IsShown() then return end

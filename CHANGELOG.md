@@ -1,3 +1,9 @@
+# 1.0a7 — Continuous crafting queue
+
+- Start queue requests the available batch, tracks confirmed casts, then advances to the next saved recipe using the native API when allowed.
+- Pause after current batch; preserve progress on interruption, combat, missing materials, recipe changes, or client restrictions.
+- Client-rejected transitions wait for explicit input; no protection bypass or automatic retry. Different professions require opening the next profession.
+
 # 1.0a6 — Native UI fallback repair
 
 - Stop resizing or changing native profession frame strata; preserve attached addon layout.

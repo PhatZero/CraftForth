@@ -14,6 +14,57 @@ end
 local function bg(frame,r,g,b,a)
     local t=frame:CreateTexture(nil,"BACKGROUND");t:SetAllPoints();t:SetColorTexture(r,g,b,a or 1);return t
 end
+-- Original, resolution-independent steel/gold trim. No raster mockup or external art.
+local muted={.60,.66,.73}
+local ivory={.92,.91,.87}
+local bronze={.44,.34,.19}
+local function trim(frame,c)
+    c=c or bronze
+    for _,edge in ipairs({"TOP","BOTTOM","LEFT","RIGHT"}) do
+        local t=frame:CreateTexture(nil,"BORDER")
+        if edge=="TOP" or edge=="BOTTOM" then
+            t:SetPoint(edge.."LEFT");t:SetPoint(edge.."RIGHT");t:SetHeight(1)
+        else
+            t:SetPoint("TOP"..edge);t:SetPoint("BOTTOM"..edge);t:SetWidth(1)
+        end
+        t:SetColorTexture(unpack(c))
+    end
+end
+local function accent(frame,c)
+    local t=frame:CreateTexture(nil,"ARTWORK");t:SetPoint("TOPLEFT",1,-1);t:SetPoint("TOPRIGHT",-1,-1);t:SetHeight(1);t:SetColorTexture(unpack(c or gold))
+end
+local function section(parent,title)
+    local f=CreateFrame("Frame",nil,parent);bg(f,.065,.080,.101);trim(f,{.26,.29,.33});accent(f,bronze)
+    f.heading=label(f,"GameFontNormal");f.heading:SetPoint("TOPLEFT",10,-9);f.heading:SetText(title);tint(f.heading,gold)
+    f.rule=f:CreateTexture(nil,"ARTWORK");f.rule:SetPoint("TOPLEFT",10,-28);f.rule:SetPoint("TOPRIGHT",-10,-28);f.rule:SetHeight(1);f.rule:SetColorTexture(.28,.24,.17,1)
+    f.rows={}
+    return f
+end
+-- Reusable key/value rows, with space for wrapped acquisition/source notes.
+local function fact(card,index,key,value,color)
+    local row=card.rows[index]
+    if not row then
+        row=CreateFrame("Frame",nil,card)
+        row.key=label(row,"GameFontHighlightSmall");row.key:SetPoint("TOPLEFT",2,-3);row.key:SetPoint("RIGHT",row,"CENTER",-3,0);row.key:SetWordWrap(true);row.key:SetJustifyV("TOP");tint(row.key,muted)
+        row.value=label(row,"GameFontHighlight");row.value:SetPoint("TOPLEFT",row,"TOP",3,-2);row.value:SetPoint("RIGHT",-2,0);row.value:SetJustifyH("RIGHT");row.value:SetJustifyV("TOP");row.value:SetWordWrap(true)
+        card.rows[index]=row
+    end
+    row.key:SetText(key);row.value:SetText(value);tint(row.value,color or ivory)
+    row:Show()
+    return row
+end
+local function facts(card,rows)
+    local y=33
+    for i,v in ipairs(rows) do
+        local row=fact(card,i,v[1],v[2],v[3])
+        row:ClearAllPoints();row:SetPoint("TOPLEFT",9,-y);row:SetPoint("TOPRIGHT",-9,-y)
+        local h=math.max(20,row.key:GetStringHeight()+6,row.value:GetStringHeight()+6)
+        row:SetHeight(h);y=y+h
+    end
+    for i=#rows+1,#card.rows do card.rows[i]:Hide() end
+    card:SetHeight(y+8)
+    return y+8
+end
 local function button(parent,text,w,h,fn)
     local b=CreateFrame("Button",nil,parent)
     b:SetSize(w,h or 24)
@@ -26,7 +77,8 @@ local function button(parent,text,w,h,fn)
 end
 local function coin(c)
     if c==nil then return "Unknown" end
-    return string.format("%dg %02ds %02dc",math.floor(c/10000),math.floor(c/100)%100,math.floor(c)%100)
+    local sign=c<0 and "-" or "";c=math.abs(math.floor(c))
+    return sign..string.format("%dg %02ds %02dc",math.floor(c/10000),math.floor(c/100)%100,c%100)
 end
 local function itemTooltip(frame,id)
     frame.itemID=id
@@ -211,11 +263,16 @@ function U:RefreshList()
     self:Details(chosen)
 end
 function U:Details(row)
+    local changed=(self.detailRecipeID~=(row and row.id) or self.detailProfession~=self.pid)
+    self.detailRecipeID=row and row.id;self.detailProfession=self.pid
+    if changed and self.detailScroll and self.detailScroll.SetVerticalScroll then self.detailScroll:SetVerticalScroll(0) end
     self.row=row
-    self.title:SetText(row and row.name or self.scan and "Loading learned recipes..." or self.filter=="Learned" and "No learned recipes detected" or "No matching recipes")
-    self.favorite:SetText(row and settings().favorites[M.Key(self.pid,row.id)] and "Unfavorite" or "Favorite")
+    self.title:SetText(row and row.name or self.scan and "Loading recipes..." or "No recipes selected")
+    local favorite=row and settings().favorites[M.Key(self.pid,row.id)]
+    self.favorite:SetText(favorite and "★ Favorited" or "☆ Favorite")
     self.favorite:SetEnabled(row~=nil)
-    if self.queueAdd then self.queueAdd:SetEnabled(row~=nil and row.live~=nil and row.live.learned==true and row.live.schematicComplete==true) end
+    self.queueAdd:SetEnabled(row~=nil and row.live~=nil and row.live.learned==true and row.live.schematicComplete==true)
+    self.queueQty:SetEnabled(row~=nil)
     self.max=0
     local bag=A.Bags()
     local counts=bag and bag.counts
@@ -223,77 +280,104 @@ function U:Details(row)
     local output=live and live.outputItemID or row and row.static and row.static.outputItemID
     itemTooltip(self.output,output)
     self.icon:SetTexture(output and (A.Call(C_Item,"GetItemIconByID",output) or 134400) or live and live.icon or 134400)
-    local lines={}
+    self.recipeMeta:SetText(row and (live and live.learned==true and "Learned recipe" or live and live.learned==false and "Not learned" or "Reference recipe") or "Select a recipe")
+    tint(self.recipeMeta,row and live and live.learned==true and colors.green or muted)
+    self.recipeFacts:SetShown(row~=nil);self.marketFacts:SetShown(row~=nil);self.reagentCard:SetShown(row~=nil)
+    self.emptyDetail:SetShown(row==nil)
     if row then
         local slots,source=M.Reagents(row)
-        lines[#lines+1]=source=="live" and "Live reagents • bag counts" or "Reference reagents • verify in game"
-        if live and live.learned==false then lines[#lines+1]="Not learned" elseif not live or live.learned~=true then lines[#lines+1]="Learning status unknown" end
         local st=row.static
+        local info={}
+        local c=M.Color(row,self.rank)
+        if c then info[#info+1]={"Difficulty",c:sub(1,1):upper()..c:sub(2),colors[c]} end
         if st then
-            lines[#lines+1]="Skill thresholds: "..tostring(st.yellow or "?").." / "..tostring(st.green or "?").." / "..tostring(st.gray or "?").." (green estimated)"
-            if st.learnSkillHint then lines[#lines+1]="Learning skill hint: "..st.learnSkillHint end
-            if #st.sourceHints>0 then lines[#lines+1]="Source: "..table.concat(st.sourceHints,", ") end
-            if #st.tools>0 then lines[#lines+1]="Tools: "..table.concat(st.tools,", ") end
-            if st.station then lines[#lines+1]="Station: "..st.station end
+            local function threshold(v,color) return "|cFF"..color..tostring(v or "—").."|r" end
+            info[#info+1]={"Skill thresholds",threshold(st.yellow,"E9C34F").."  /  "..threshold(st.green,"75BF7E").."  /  "..threshold(st.gray,"969FA9")}
+            if st.green then info[#info+1]={"Green threshold","Estimated",muted} end
+            if st.learnSkillHint then info[#info+1]={"Learning skill (hint)",tostring(st.learnSkillHint)} end
+            if st.sourceHints and #st.sourceHints>0 then info[#info+1]={"Source",table.concat(st.sourceHints,", ")} end
+            if st.tools and #st.tools>0 then info[#info+1]={"Tools",table.concat(st.tools,", ")} end
+            if st.station then info[#info+1]={"Station",tostring(st.station)} end
         end
-        if live and live.quantityMin then lines[#lines+1]="Output per craft: "..live.quantityMin.."–"..tostring(live.quantityMax or live.quantityMin) end
-        if live and live.disabledReason then lines[#lines+1]=live.disabledReason end
+        if live and live.quantityMin then
+            local lo,hi=live.quantityMin,live.quantityMax or live.quantityMin
+            info[#info+1]={"Output per craft",lo==hi and tostring(lo) or (lo.."–"..hi)}
+        end
+        if live and live.disabledReason and live.disabledReason~="" then info[#info+1]={"Availability",live.disabledReason,{.95,.60,.39}} end
+        if #info==0 then info[1]={"Recipe data","Not available",muted} end
+        local h1=facts(self.recipeFacts,info)
         local available=counts
         if ns.Inventory then available=ns.Inventory.LiveCraftCounts(bag,"recipe:"..M.Key(self.pid,row.id)) end
         self.max=M.MaxCraft(live,available)
         if not self.session or self.scan or self.delay or not self.context or self.context.id~=self.pid or not live or live.learned~=true then self.max=0 end
         self.qty=math.max(1,math.min(self.qty or 1,math.max(1,self.max)))
         local cost,value,cash=M.Price(row,available,self.qty)
-        lines[#lines+1]="Material replacement cost: "..coin(cost)
-        lines[#lines+1]="Missing materials cash estimate: "..coin(cash)
-        lines[#lines+1]="AH output ask estimate: "..coin(value)
-        if value and ns.Pricing then lines[#lines+1]="After estimated AH cut: "..coin(ns.Pricing.Net(value,ns.Pricing.Cut())) end
-        if cost or value then lines[#lines+1]="Market estimates; inspect source and age in Market" end
-        self.detail:SetText(table.concat(lines,"\n"))
-        if self.infoChild then self.infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4)) end
-        local y=0
-        for i,s in ipairs(slots) do
-            local b=self.reagents[i]
-            if not b then
-                b=CreateFrame("Button",nil,self.reagentChild);b:SetHeight(30)
-                b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(22,22);b.icon:SetPoint("LEFT",5,0)
-                b.name=label(b);b.name:SetPoint("LEFT",34,0);b.name:SetPoint("RIGHT",-100,0)
-                b.name:SetWordWrap(false)
-                b.count=label(b,"GameFontHighlightSmall");b.count:SetPoint("RIGHT",-4,0)
-                self.reagents[i]=b
+        local market={}
+        if cost==nil and value==nil and cash==nil then
+            market[1]={"Price estimates","Unavailable",muted}
+            market[2]={"Market data","Scan AH in Market",muted}
+        else
+            market[1]={"Material value",coin(cost),cost and ivory or muted}
+            market[2]={"Additional cash",coin(cash),cash and ivory or muted}
+            market[3]={"AH asking value",coin(value),value and ivory or muted}
+            if value and ns.Pricing then market[#market+1]={"After AH cut (est.)",coin(ns.Pricing.Net(value,ns.Pricing.Cut()))} end
+            market[#market+1]={"Price details","See Market",muted}
+        end
+        self.marketFacts:ClearAllPoints();self.marketFacts:SetPoint("TOPLEFT",self.recipeFacts,"BOTTOMLEFT",0,-9);self.marketFacts:SetPoint("TOPRIGHT",self.recipeFacts,"BOTTOMRIGHT",0,-9)
+        local h2=facts(self.marketFacts,market)
+        self.reagentCard:ClearAllPoints();self.reagentCard:SetPoint("TOPLEFT",self.marketFacts,"BOTTOMLEFT",0,-9);self.reagentCard:SetPoint("TOPRIGHT",self.marketFacts,"BOTTOMRIGHT",0,-9)
+        self.reagentCard.heading:SetText("REAGENTS  /  IN BAGS")
+        self.reagentNote:SetText(source=="live" and "Owned / Required   •   Current craft quantity" or "Reference ingredients   •   Verify in game")
+        local y=52
+        for i,slot in ipairs(slots) do
+            local btn=self.reagents[i]
+            if not btn then
+                btn=CreateFrame("Button",nil,self.reagentChild)
+                bg(btn,.105,.127,.158);trim(btn,{.25,.28,.32})
+                local hover=btn:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.85,.70,.40,.10)
+                local mount=CreateFrame("Frame",nil,btn);mount:SetSize(32,32);mount:SetPoint("LEFT",6,0);bg(mount,.035,.041,.052);trim(mount,bronze)
+                btn.icon=mount:CreateTexture(nil,"ARTWORK");btn.icon:SetPoint("TOPLEFT",2,-2);btn.icon:SetPoint("BOTTOMRIGHT",-2,2);btn.icon:SetTexCoord(.07,.93,.07,.93)
+                btn.name=label(btn);btn.name:SetPoint("LEFT",44,0);btn.name:SetPoint("RIGHT",-84,0);btn.name:SetWordWrap(true);tint(btn.name,ivory)
+                btn.count=label(btn,"GameFontNormal");btn.count:SetPoint("RIGHT",-8,0);btn.count:SetJustifyH("RIGHT")
+                self.reagents[i]=btn
             end
             local names={}
-            for _,o in ipairs(s.options or {}) do names[#names+1]=o.itemID and M.ItemName(o.itemID) or ("Currency "..tostring(o.currencyID or "?")) end
-            local one=#s.options==1 and s.options[1].itemID
-            local need=(s.quantity or 0)*self.qty
+            for _,o in ipairs(slot.options or {}) do names[#names+1]=o.itemID and M.ItemName(o.itemID) or ("Currency "..tostring(o.currencyID or "?")) end
+            local one=slot.options and #slot.options==1 and slot.options[1].itemID
+            local need=(slot.quantity or 0)*self.qty
             local have=one and counts and (counts[one] or 0)
-            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-y);b:SetPoint("TOPRIGHT",0,-y)
-            b.icon:SetTexture(one and A.Call(C_Item,"GetItemIconByID",one) or 134400)
-            b.name:SetText((s.required==false and "Optional: " or "")..table.concat(names," / "))
-            b.count:SetText((have~=nil and tostring(have) or "?").." / "..need)
-            tint(b.count,have and have>=need and colors.green or have and {1,.35,.35} or nil)
-            itemTooltip(b,one)
+            btn:ClearAllPoints();btn:SetPoint("TOPLEFT",8,-y);btn:SetPoint("TOPRIGHT",-8,-y)
+            btn.icon:SetTexture(one and A.Call(C_Item,"GetItemIconByID",one) or 134400)
+            btn.name:SetText((slot.required==false and "Optional: " or "")..(#names>0 and table.concat(names," / ") or "Unknown reagent"))
+            btn.count:SetText((have~=nil and tostring(have) or "—").." / "..need)
+            tint(btn.count,have and have>=need and colors.green or have and {.96,.40,.39} or muted)
+            local height=math.max(42,btn.name:GetStringHeight()+12)
+            btn:SetHeight(height)
+            itemTooltip(btn,one)
             if one and ns.Inventory then
-                b:SetScript("OnEnter",function(btn)
+                btn:SetScript("OnEnter",function(b)
                     if not GameTooltip then return end
-                    GameTooltip:SetOwner(btn,"ANCHOR_RIGHT");pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..one)
+                    GameTooltip:SetOwner(b,"ANCHOR_RIGHT");pcall(GameTooltip.SetHyperlink,GameTooltip,"item:"..one)
                     for _,src in ipairs(ns.Inventory.Sources(one)) do GameTooltip:AddLine(src.label..": "..tostring(src.count or "?").." ("..src.state..")",.85,.8,.65) end
                     local reserved=ns.Inventory.Reserved(one);if reserved>0 then GameTooltip:AddLine("Reserved: "..reserved,1,.75,.25) end
                     GameTooltip:Show()
                 end)
             end
-            b:Show();y=y+31
+            btn:Show();y=y+height+5
         end
         for i=#slots+1,#self.reagents do self.reagents[i]:Hide() end
-        self.reagentChild:SetHeight(math.max(1,y))
+        self.noReagents:SetShown(#slots==0)
+        if #slots==0 then y=y+25 end
+        self.reagentCard:SetHeight(y+5)
+        self.infoChild:SetHeight(h1+h2+y+31)
     else
-        self.detail:SetText("Open a learned profession or select All to browse the catalog.")
-        for _,b in ipairs(self.reagents) do b:Hide() end
-        self.reagentChild:SetHeight(1)
+        for _,btn in ipairs(self.reagents) do btn:Hide() end
+        self.infoChild:SetHeight(95)
     end
     self.quantity:SetText(tostring(self.qty or 1))
     self.quantityStatus:SetText("Available crafts: "..self.max)
-    local enabled=self.max>0 and settings().customCraft==true and (not InCombatLockdown or not InCombatLockdown())
+    tint(self.quantityStatus,self.max>0 and colors.green or muted)
+    local enabled=self.max>0 and settings().customCraft==true and (not InCombatLockdown or not InCombatLockdown()) and not (ns.Queue and (ns.Queue.run or ns.Queue.pending))
     self.craft:SetEnabled(enabled);self.craftAll:SetEnabled(enabled)
     self.minus:SetEnabled(row~=nil and self.qty>1);self.plus:SetEnabled(self.qty<self.max);self.maxButton:SetEnabled(self.max>0)
     self.qa:SetText(settings().customCraft and "Direct craft: ON" or "Direct craft: OFF")
@@ -365,33 +449,42 @@ function U:Build()
     local area=CreateFrame("Frame",nil,list);area:SetPoint("TOPLEFT",5,-110);area:SetPoint("BOTTOMRIGHT",-5,32);area:EnableMouseWheel(true)
     area:SetScript("OnMouseWheel",function(_,delta) self.offset=self.offset-delta*3;self:RefreshList() end)
     self.area=area
-    self.output=CreateFrame("Button",nil,right);self.output:SetSize(44,44);self.output:SetPoint("TOPLEFT",8,-8)
-    self.icon=self.output:CreateTexture(nil,"ARTWORK");self.icon:SetAllPoints()
-    self.title=label(right,"GameFontNormalLarge");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",7,0);self.title:SetPoint("RIGHT",-8,0);self.title:SetWordWrap(true);tint(self.title,gold)
-    self.favorite=button(right,"Favorite",90,22,function()
+    -- Premium recipe header, anchored controls and one scrollable content region.
+    trim(right,{.31,.28,.23})
+    local headerCard=CreateFrame("Frame",nil,right);headerCard:SetPoint("TOPLEFT",7,-7);headerCard:SetPoint("TOPRIGHT",-7,-7);headerCard:SetHeight(116);bg(headerCard,.072,.087,.111);trim(headerCard,bronze);accent(headerCard,gold)
+    self.output=CreateFrame("Button",nil,headerCard);self.output:SetSize(52,52);self.output:SetPoint("TOPLEFT",10,-11);bg(self.output,.025,.031,.041);trim(self.output,gold)
+    self.icon=self.output:CreateTexture(nil,"ARTWORK");self.icon:SetPoint("TOPLEFT",3,-3);self.icon:SetPoint("BOTTOMRIGHT",-3,3);self.icon:SetTexCoord(.06,.94,.06,.94)
+    self.title=label(headerCard,"GameFontNormalLarge");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",10,-2);self.title:SetPoint("TOPRIGHT",-10,-13);self.title:SetWordWrap(true);tint(self.title,gold)
+    self.recipeMeta=label(headerCard,"GameFontHighlightSmall");self.recipeMeta:SetPoint("BOTTOMLEFT",self.output,"BOTTOMRIGHT",10,0);self.recipeMeta:SetPoint("RIGHT",-10,0);self.recipeMeta:SetWordWrap(false);tint(self.recipeMeta,muted)
+    self.favorite=button(headerCard,"☆ Favorite",105,25,function()
         if not self.row then return end
         local k=M.Key(self.pid,self.row.id);s.favorites[k]=not s.favorites[k] or nil;self:RefreshList()
-    end);self.favorite:SetPoint("TOPLEFT",self.output,"BOTTOMLEFT",0,-5)
-    self.queueQty=CreateFrame("EditBox",nil,right,"InputBoxTemplate");self.queueQty:SetSize(45,22);self.queueQty:SetAutoFocus(false);self.queueQty:SetNumeric(true);self.queueQty:SetMaxLetters(5);self.queueQty:SetText("1");self.queueQty:SetPoint("LEFT",self.favorite,"RIGHT",8,0)
+    end);self.favorite:SetPoint("BOTTOMLEFT",10,10);trim(self.favorite,{.30,.33,.37})
+    self.queueQty=CreateFrame("EditBox",nil,headerCard,"InputBoxTemplate");self.queueQty:SetSize(44,25);self.queueQty:SetAutoFocus(false);self.queueQty:SetNumeric(true);self.queueQty:SetMaxLetters(5);self.queueQty:SetText("1");self.queueQty:SetPoint("LEFT",self.favorite,"RIGHT",12,0)
+    local qlabel=label(headerCard,"GameFontHighlightSmall");qlabel:SetPoint("BOTTOMLEFT",self.queueQty,"TOPLEFT",0,1);qlabel:SetText("Queue qty");tint(qlabel,muted)
     self.queueQty:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
-    self.queueAdd=button(right,"Queue",65,22,function() self:QueueAddSelected() end);self.queueAdd:SetPoint("LEFT",self.queueQty,"RIGHT",5,0)
-    local infoScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");infoScroll:SetPoint("TOPLEFT",10,-87);infoScroll:SetPoint("TOPRIGHT",-28,-87);infoScroll:SetHeight(116)
-    local infoChild=CreateFrame("Frame",nil,infoScroll);infoChild:SetSize(200,200);infoScroll:SetScrollChild(infoChild);self.infoChild=infoChild
-    self.detail=label(infoChild,"GameFontHighlightSmall");self.detail:SetPoint("TOPLEFT");self.detail:SetPoint("TOPRIGHT");self.detail:SetJustifyV("TOP");self.detail:SetWordWrap(true)
-    local reagentHeader=label(right,"GameFontNormalSmall");reagentHeader:SetPoint("TOPLEFT",infoScroll,"BOTTOMLEFT",0,-7);reagentHeader:SetText("REAGENTS  /  OWNED");tint(reagentHeader,gold)
-    local qtyLabel=label(right,"GameFontHighlightSmall");qtyLabel:SetPoint("BOTTOMLEFT",8,94);self.quantityStatus=qtyLabel
-    local reagentScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");reagentScroll:SetPoint("TOPLEFT",infoScroll,"BOTTOMLEFT",0,-25);reagentScroll:SetPoint("BOTTOMRIGHT",right,"BOTTOMRIGHT",-28,113)
-    self.reagentChild=CreateFrame("Frame",nil,reagentScroll);self.reagentChild:SetSize(200,1);reagentScroll:SetScrollChild(self.reagentChild)
-    local minus=button(right,"-",28,24,function() self.qty=math.max(1,self.qty-1);self:Details(self.row) end);minus:SetPoint("BOTTOMLEFT",8,63);self.minus=minus
-    self.quantity=label(right,"GameFontNormal");self.quantity:SetPoint("LEFT",minus,"RIGHT",8,0);self.quantity:SetWidth(40)
-    self.plus=button(right,"+",28,24,function() self.qty=math.min(self.max,self.qty+1);self:Details(self.row) end);self.plus:SetPoint("LEFT",self.quantity,"RIGHT",3,0)
-    self.maxButton=button(right,"Max",48,24,function() self.qty=math.max(1,self.max);self:Details(self.row) end);self.maxButton:SetPoint("LEFT",self.plus,"RIGHT",4,0)
-    self.craft=button(right,"Craft",82,25,function() self:Craft(false) end);self.craft:SetPoint("BOTTOMLEFT",8,34)
-    self.craftAll=button(right,"Craft All",90,25,function() self:Craft(true) end);self.craftAll:SetPoint("LEFT",self.craft,"RIGHT",5,0)
-    self.qa=button(right,"QA crafting: OFF",145,22,function()
+    self.queueAdd=button(headerCard,"Add to queue",106,25,function() self:QueueAddSelected() end);self.queueAdd:SetPoint("LEFT",self.queueQty,"RIGHT",8,0);trim(self.queueAdd,gold);accent(self.queueAdd,gold)
+    local infoScroll=CreateFrame("ScrollFrame",nil,right,"UIPanelScrollFrameTemplate");infoScroll:SetPoint("TOPLEFT",9,-131);infoScroll:SetPoint("BOTTOMRIGHT",-28,119);self.detailScroll=infoScroll
+    local infoChild=CreateFrame("Frame",nil,infoScroll);infoChild:SetSize(200,95);infoScroll:SetScrollChild(infoChild);self.infoChild=infoChild
+    self.recipeFacts=section(infoChild,"RECIPE DETAILS");self.recipeFacts:SetPoint("TOPLEFT");self.recipeFacts:SetPoint("TOPRIGHT")
+    self.marketFacts=section(infoChild,"MARKET ESTIMATES")
+    self.reagentCard=section(infoChild,"REAGENTS  /  IN BAGS")
+    self.reagentChild=self.reagentCard
+    self.reagentNote=label(self.reagentCard,"GameFontHighlightSmall");self.reagentNote:SetPoint("TOPLEFT",10,-34);self.reagentNote:SetPoint("TOPRIGHT",-10,-34);self.reagentNote:SetWordWrap(false);tint(self.reagentNote,muted)
+    self.noReagents=label(self.reagentCard,"GameFontHighlightSmall");self.noReagents:SetPoint("TOPLEFT",10,-54);self.noReagents:SetText("No verified reagent list");tint(self.noReagents,muted)
+    self.emptyDetail=label(infoChild,"GameFontHighlight");self.emptyDetail:SetPoint("TOPLEFT",10,-10);self.emptyDetail:SetPoint("TOPRIGHT",-10,-10);self.emptyDetail:SetText("Open a learned profession or browse the reference catalog.");self.emptyDetail:SetWordWrap(true);tint(self.emptyDetail,muted)
+    local footer=CreateFrame("Frame",nil,right);footer:SetPoint("BOTTOMLEFT",7,7);footer:SetPoint("BOTTOMRIGHT",-7,7);footer:SetHeight(104);bg(footer,.071,.086,.109);trim(footer,bronze);accent(footer,bronze)
+    local qtyLabel=label(footer,"GameFontHighlightSmall");qtyLabel:SetPoint("TOPLEFT",10,-8);self.quantityStatus=qtyLabel
+    local minus=button(footer,"-",28,24,function() self.qty=math.max(1,self.qty-1);self:Details(self.row) end);minus:SetPoint("TOPLEFT",10,-28);self.minus=minus
+    self.quantity=label(footer,"GameFontNormal");self.quantity:SetPoint("LEFT",minus,"RIGHT",8,0);self.quantity:SetWidth(40);self.quantity:SetJustifyH("CENTER")
+    self.plus=button(footer,"+",28,24,function() self.qty=math.min(self.max,self.qty+1);self:Details(self.row) end);self.plus:SetPoint("LEFT",self.quantity,"RIGHT",3,0)
+    self.maxButton=button(footer,"Max",48,24,function() self.qty=math.max(1,self.max);self:Details(self.row) end);self.maxButton:SetPoint("LEFT",self.plus,"RIGHT",4,0)
+    self.craft=button(footer,"Craft",82,26,function() self:Craft(false) end);self.craft:SetPoint("TOPLEFT",10,-63);trim(self.craft,gold);accent(self.craft,gold)
+    self.craftAll=button(footer,"Craft All",90,26,function() self:Craft(true) end);self.craftAll:SetPoint("LEFT",self.craft,"RIGHT",5,0);trim(self.craftAll,bronze)
+    self.qa=button(footer,"Direct craft: ON",120,24,function()
         s.customCraft=not s.customCraft;self:Details(self.row)
         self:Message(s.customCraft and "Direct crafting enabled. Use Default UI for unsupported recipes." or "Direct crafting disabled.")
-    end);self.qa:SetPoint("BOTTOMLEFT",8,7)
+    end);self.qa:SetPoint("TOPRIGHT",-9,-28)
     self.status=label(f,"GameFontHighlightSmall");self.status:SetPoint("BOTTOMLEFT",12,13);self.status:SetPoint("RIGHT",-30,0);self.status:SetWordWrap(false)
     local grip=CreateFrame("Button",nil,f);grip:SetSize(20,20);grip:SetPoint("BOTTOMRIGHT",-2,2)
     local gt=grip:CreateTexture(nil,"ARTWORK");gt:SetAllPoints();gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
@@ -415,13 +508,11 @@ function U:Build()
                 end end);b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
                 self.buttons[i]=b
             end
-            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*30);b:SetPoint("TOPRIGHT",0,-(i-1)*23)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*30);b:SetPoint("TOPRIGHT",0,-(i-1)*30)
         end
         for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.rowPool=self.rowPool or {};self.rowPool[i]=self.buttons[i];self.buttons[i]=nil end
-        infoChild:SetWidth(math.max(100,infoScroll:GetWidth()));infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4))
-        self.reagentChild:SetWidth(math.max(100,reagentScroll:GetWidth()))
+        infoChild:SetWidth(math.max(100,infoScroll:GetWidth()))
         self:RefreshList()
-        infoChild:SetHeight(math.max(125,self.detail:GetStringHeight()+4))
     end
     f:SetScript("OnSizeChanged",function() if f:IsShown() then self:Layout() end end)
     f:SetScript("OnShow",function() self:Layout() end)

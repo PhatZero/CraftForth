@@ -57,13 +57,31 @@ for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a7" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a8" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle
 assert(U.frame:IsShown())
 assert(U.profButtons[171]:IsShown() and U.profButtons[197]:IsShown() and not U.profButtons[164]:IsShown())
 U.filter="All";U:RefreshList();assert(#U.rows>0 and U.row)
+-- Premium recipe details: live schematic, grouped prices, reagent counts, empty-state cleanup.
+local oldBags,oldPrice=ns.API.Bags,ns.CraftingModel.Price
+ns.API.Bags=function() return {counts={[4234]=7,[2321]=4},items={{itemID=4234,count=7,locked=false},{itemID=2321,count=4,locked=false}}} end
+ns.CraftingModel.Price=function() return 1200,2500,900 end
+local demo={id=999001,name="Barbaric Shoulders",static={id=999001,yellow=170,green=180,gray=190,learnSkillHint=150,sourceHints={"trainer"},tools={}},live={id=999001,learned=true,schematicComplete=true,outputItemID=5964,quantityMin=1,quantityMax=1,slots={{required=true,quantity=8,options={{itemID=4234}}},{required=true,quantity=2,options={{itemID=2321}}}}}}
+U:Details(demo)
+assert(U.title:GetText()=="Barbaric Shoulders" and U.recipeMeta:GetText()=="Learned recipe")
+assert(U.recipeFacts:IsShown() and U.marketFacts:IsShown() and U.reagentCard:IsShown() and not U.emptyDetail:IsShown())
+assert(U.reagents[1].count:GetText()=="7 / 8" and U.reagents[2].count:GetText()=="4 / 2")
+assert(U.marketFacts.rows[1].value:GetText()=="0g 12s 00c")
+assert(U.marketFacts.rows[2].value:GetText()=="0g 09s 00c")
+local outputFound=false
+for _,r in ipairs(U.recipeFacts.rows) do if r.key:GetText()=="Output per craft" then assert(r.value:GetText()=="1");outputFound=true end end
+assert(outputFound and U.queueAdd.enabled)
+ns.CraftingModel.Price=function() return nil,nil,nil end
+U:Details(demo);assert(U.marketFacts.rows[1].key:GetText()=="No price estimates" and not U.marketFacts.rows[2]:IsShown())
+U:Details(nil);assert(U.emptyDetail:IsShown() and not U.recipeFacts:IsShown() and not U.reagentCard:IsShown() and not U.marketFacts:IsShown() and not U.reagents[1]:IsShown() and not U.queueAdd.enabled)
+ns.API.Bags=oldBags;ns.CraftingModel.Price=oldPrice;U:RefreshList()
 local paths={{"materials","materials"},{"market","marketPanel"},{"leveling","levelPanel"},{"queue","queuePanel"},{"shopping","queuePanel"},{"profit","profitPanel"},{"collection","discoveryPanel"},{"gathering","discoveryPanel"},{"camping","discoveryPanel"},{"perks","discoveryPanel"}}
 for _,p in ipairs(paths) do
     command(p[1]);assert(U[p[2]] and U[p[2]]:IsShown(),p[1].." did not open")

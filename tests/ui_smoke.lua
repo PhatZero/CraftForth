@@ -57,7 +57,7 @@ for line in io.lines("CraftForth/CraftForth.toc") do
     if line:match("%.lua$") then assert(loadfile("CraftForth/"..line))("CraftForth",ns) end
 end
 local boot=frames[#frames];boot.scripts.OnEvent(boot,"ADDON_LOADED","CraftForth")
-assert(ns.version=="1.0a10" and ns.db and ns.UI.frame and ns.Inventory.character)
+assert(ns.version=="1.0a11" and ns.db and ns.UI.frame and ns.Inventory.character)
 local U=ns.UI
 local command=SlashCmdList.CRAFTFORTH
 command("  CF  ") -- unknown falls back to toggle
@@ -82,6 +82,25 @@ ns.CraftingModel.Price=function() return nil,nil,nil end
 U:Details(demo);assert(U.marketFacts.rows[1].key:GetText()=="No price estimates" and not U.marketFacts.rows[2]:IsShown())
 U:Details(nil);assert(U.emptyDetail:IsShown() and not U.recipeFacts:IsShown() and not U.reagentCard:IsShown() and not U.marketFacts:IsShown() and not U.reagents[1]:IsShown() and not U.queueAdd.enabled)
 ns.API.Bags=oldBags;ns.CraftingModel.Price=oldPrice;U:RefreshList()
+-- Material card rendering: live counts, reservations, source freshness and empty search.
+command("materials")
+local I=ns.Inventory
+local originalBags,originalUnlocked,originalSources=I.BagCounts,I.UnlockedCounts,I.Sources
+local saved=I.character.bags
+I.character.bags={counts={[4234]=7}}
+I.BagCounts=function() return {[4234]=7} end
+I.UnlockedCounts=function() return {[4234]=5} end
+I.Sources=function(id) return {{kind="bags",label="Bags",count=7,state="live"},{kind="bank",label="Personal bank",count=8,state="cached 1d"},{kind="shared",label="Shared bank",state="unknown"},{kind="alt",label="Alt bank",count=3,state="cached 10h"}} end
+assert(I.Reserve("ui-smoke",{[4234]=2}))
+U.matSearch:SetText("4234");U:RefreshMaterials()
+assert(#U.matRecords==1 and U.matCards[1]:IsShown())
+assert(U.matCards[1].metrics[1].value:GetText()=="7" and U.matCards[1].metrics[2].value:GetText()=="2" and U.matCards[1].metrics[3].value:GetText()=="3")
+assert(U.matCards[1].line1:GetText():find("Personal bank: 8",1,true) and U.matCards[1].line2:GetText():find("Alt bank: 3",1,true))
+I.UnlockedCounts=function() return nil end;U:RefreshMaterials();assert(U.matCards[1].metrics[3].value:GetText()=="?")
+U.matTabs.Reservations.scripts.OnClick();assert(#U.matRecords==1 and U.matCards[1].metrics[1].value:GetText()=="2")
+U.matTabs.Inventory.scripts.OnClick();U.matSearch:SetText("not a real item");assert(U.matEmpty:IsShown() and not U.matCards[1]:IsShown())
+I.Release("ui-smoke");I.character.bags=saved;I.BagCounts=originalBags;I.UnlockedCounts=originalUnlocked;I.Sources=originalSources
+U.matSearch:SetText("");U:HideMaterials()
 local paths={{"materials","materials"},{"market","marketPanel"},{"leveling","levelPanel"},{"queue","queuePanel"},{"shopping","queuePanel"},{"profit","profitPanel"},{"collection","discoveryPanel"},{"gathering","discoveryPanel"},{"camping","discoveryPanel"},{"perks","discoveryPanel"}}
 for _,p in ipairs(paths) do
     command(p[1]);assert(U[p[2]] and U[p[2]]:IsShown(),p[1].." did not open")

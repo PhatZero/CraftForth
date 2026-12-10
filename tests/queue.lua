@@ -95,4 +95,52 @@ assert(Q.Import(plan,171,false))
 assert(Q.CraftNext(true,true) and A.lastQty==1) -- target is one skill point away
 Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","batch6",10)
 assert(Q.Clear())
-print("Queue and shopping tests passed")
+-- One click, two distinct batches, with confirmed casts and a settle interval.
+local t=100
+GetTime=function() return t end
+GetServerTime=function() return math.floor(t)+1000 end
+InCombatLockdown=function() return false end
+GetUnitSpeed=function() return 0 end
+UnitCastingInfo=function() return nil end
+UnitChannelInfo=function() return nil end
+ns.CraftingModel.MaxCraft=function(r,c) local req=I.Requirements(r.slots,1);local n=10000;for id,v in pairs(req) do n=math.min(n,math.floor((c[id] or 0)/v)) end;return n end
+counts={[1]=20,[2]=0}
+assert(Q.Add(a,10));assert(Q.Add(b,9))
+local before=requests
+assert(Q.StartRun(true) and A.lastQty==10 and Q.run)
+for i=1,10 do
+    local guid="runA"..i;Q.Event("UNIT_SPELLCAST_START","player",guid,10)
+    counts[1]=counts[1]-2;counts[2]=counts[2]+1
+    Q.Event("UNIT_SPELLCAST_SUCCEEDED","player",guid,10)
+end
+assert(requests==before+1 and not Q.pending and q.steps[1].id==11)
+Q.Tick();assert(requests==before+1)
+t=t+1;Q.Tick();assert(requests==before+2 and A.lastQty==9 and Q.pending.id==11)
+for i=1,9 do
+    local guid="runB"..i;Q.Event("UNIT_SPELLCAST_START","player",guid,11)
+    counts[2]=counts[2]-1;Q.Event("UNIT_SPELLCAST_SUCCEEDED","player",guid,11)
+end
+Q.Tick();assert(not Q.run and not Q.pending and #q.steps==0 and not I.character.reservations[Q.key])
+-- Pause after batch, preserve remaining recipe.
+counts={[1]=20,[2]=20}
+assert(Q.Add(a,1));assert(Q.Add(b,1));assert(Q.StartRun(true));before=requests
+assert(Q.Stop());Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","pausedA",10);t=t+1;Q.Tick()
+assert(requests==before and not Q.run and q.steps[1].id==11);assert(Q.Clear())
+-- API denial at next batch must stop once and retain the queue.
+assert(Q.Add(a,1));assert(Q.Add(b,1));assert(Q.StartRun(true))
+Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","blockedA",10)
+local realRequest=A.RequestCraft
+A.RequestCraft=function() requests=requests+1;return nil,"hardware input required" end
+before=requests;t=t+1;Q.Tick();t=t+10;Q.Tick()
+assert(requests==before+1 and not Q.run and not Q.pending and q.steps[1].remaining==1)
+A.RequestCraft=realRequest;assert(Q.Clear())
+-- Missing materials, combat, or movement should never dispatch the next batch.
+assert(Q.Add(a,1));assert(Q.Add(b,1));assert(Q.StartRun(true))
+Q.Event("UNIT_SPELLCAST_SUCCEEDED","player","combatA",10)
+before=requests;InCombatLockdown=function() return true end;t=t+1;Q.Tick()
+assert(requests==before and not Q.run and q.steps[1].id==11);assert(Q.Clear())
+InCombatLockdown=function() return false end
+assert(Q.Add(a,1));assert(Q.StartRun(true));t=t+9;Q.Tick()
+assert(not Q.run and not Q.pending and q.inflight and q.steps[1].remaining==1)
+assert(Q.Resume());assert(Q.Clear())
+print("Queue, shopping and continuous batch tests passed")

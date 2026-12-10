@@ -1,6 +1,6 @@
 local addonName, ns = ...
 ns = ns or {}
-ns.version = "1.0a10"
+ns.version = "1.0a11"
 ns.schemaVersion = 1
 
 function ns.InitializeDB(existing)

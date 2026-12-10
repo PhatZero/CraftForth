@@ -21,7 +21,7 @@ function U:QueueImport()
     local ctx=A.ProfessionContext()
     if not ctx or ctx.id~=self.pid or ctx.skill~=plan.start then self:Message("Refresh your leveling plan.");return end
     local state=Q.State()
-    if state and (Q.pending or state.inflight) then self:Message("Resolve the pending craft before importing.");return end
+    if state and (Q.run or Q.pending or state.inflight) then self:Message("Resolve the pending craft before importing.");return end
     if state and #state.steps>0 then
         if self.queueReplacePlan~=plan then self.queueReplacePlan=plan;self:Message("Click Queue route again to replace the existing queue.");return end
     end
@@ -39,12 +39,16 @@ function U:BuildQueue()
     local mode=button(p,"Shopping list",115,function() self.queueView=self.queueView=="Queue" and "Shopping" or "Queue";self.queueOffset=0;self:RefreshQueue() end);mode:SetPoint("TOPLEFT",12,-42);self.queueModeButton=mode
     local function craft(batch)
         local s=ns.db.settings.craftingUI or {}
-        local ok,n=Q.CraftNext(s.customCraft~=false,batch)
+        local ok,n
+        if batch then
+            if Q.run then Q.Stop();self:RefreshQueue();return end
+            ok,n=Q.StartRun(s.customCraft~=false)
+        else ok,n=Q.CraftNext(s.customCraft~=false,false) end
         if ok then self:Message("Crafting requested: "..n.." craft(s).")
         else Q.message=tostring(n or "Craft unavailable");self:Message(Q.message) end
         self:RefreshQueue()
     end
-    self.queueCraft=button(p,"Craft step",120,function() craft(true) end);self.queueCraft:SetPoint("LEFT",mode,"RIGHT",5,0)
+    self.queueCraft=button(p,"Start queue",135,function() craft(true) end);self.queueCraft:SetPoint("LEFT",mode,"RIGHT",5,0)
     self.queueSingle=button(p,"Craft 1",70,function() craft(false) end);self.queueSingle:SetPoint("LEFT",self.queueCraft,"RIGHT",5,0)
     self.queueOpen=button(p,"Open recipe",95,function() self:QueueOpenRecipe() end);self.queueOpen:SetPoint("LEFT",self.queueSingle,"RIGHT",5,0)
     self.queueConfirm=button(p,"Confirm 1 craft",110,function(b)
@@ -115,19 +119,19 @@ function U:RefreshQueue()
     self.queueTitle:SetText(shop and "Shopping List" or "Crafting Queue")
     self.queueModeButton:SetText(shop and "Crafting queue" or "Shopping list")
     self.queueExtras:SetShown(shop);self.queueBody:ClearAllPoints();self.queueBody:SetPoint("TOPLEFT",12,shop and -192 or -170);self.queueBody:SetPoint("BOTTOMRIGHT",-12,40)
-    local s=q and q.steps[1];local editable=q and q.mode=="manual" and not Q.pending and not q.inflight and not shop
-    local canRequest=not shop and s~=nil and not s.nativeOnly and not Q.pending and not q.block and not q.inflight and s.remaining>0
+    local s=q and q.steps[1];local editable=q and q.mode=="manual" and not Q.run and not Q.pending and not q.inflight and not shop
+    local canRequest=not shop and s~=nil and not s.nativeOnly and not Q.run and not Q.pending and not q.block and not q.inflight and s.remaining>0
     local limit,reason=0,nil
     if canRequest then
         local r,ctx=Q.CheckRecipe(s)
         if r then limit,reason=Q.BatchLimit(s,r,ctx,q) else reason=ctx end
     end
-    self.queueCraft:SetText(Q.pending and "Crafting..." or limit>0 and ("Craft "..limit) or "Craft step")
-    self.queueCraft:SetEnabled(canRequest and limit>0)
+    self.queueCraft:SetText(Q.run and (Q.pending and "Stop after batch" or "Pause queue") or Q.pending and "Crafting..." or "Start queue")
+    self.queueCraft:SetEnabled(not shop and (Q.run~=nil or (canRequest and limit>0)))
     self.queueSingle:SetEnabled(canRequest and limit>0)
-    self.queueOpen:SetEnabled(not shop and s~=nil)
-    self.queueConfirm:SetEnabled(not shop and s~=nil and not Q.pending and (q.mode=="manual" or s.preparation==true) and s.remaining>0)
-    self.queueClear:SetEnabled(q~=nil and not Q.pending)
+    self.queueOpen:SetEnabled(not shop and s~=nil and not Q.run and not Q.pending)
+    self.queueConfirm:SetEnabled(not shop and s~=nil and not Q.run and not Q.pending and (q.mode=="manual" or s.preparation==true) and s.remaining>0)
+    self.queueClear:SetEnabled(q~=nil and not Q.run and not Q.pending)
     self.queueUp:SetEnabled(editable and (self.queueSelected or 1)>1 or false)
     self.queueDown:SetEnabled(editable and (self.queueSelected or 1)<#q.steps or false)
     self.queueRemove:SetEnabled(editable and q.steps[self.queueSelected or 1]~=nil or false)

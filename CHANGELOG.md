@@ -1,3 +1,10 @@
+# 1.0a9 — Availability-first recipe browser
+
+- Group learned recipes by ready, native crafting, missing materials, unavailable and unverified status; preserve optional category view.
+- Replace bracketed counts with explicit Make N and material status; separate difficulty from availability.
+- Larger framed icons, two-line recipe cards, concise headers and ready summary. Filter cycles directly from Learned to Can make.
+- Calculate availability against unlocked bag materials and reservations, with conservative native recipe and cooldown handling.
+
 # 1.0a8 — Premium recipe detail panel
 
 - Gold-trimmed recipe header, larger framed item icons, distinct learning state, favorite indicator and queue controls.

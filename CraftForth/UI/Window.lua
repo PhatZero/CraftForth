@@ -69,7 +69,7 @@ end
 local function button(parent,text,w,h,fn)
     local b=CreateFrame("Button",nil,parent)
     b:SetSize(w,h or 24)
-    local normal=b:CreateTexture(nil,"BACKGROUND");normal:SetAllPoints();normal:SetColorTexture(.16,.19,.23,1)
+    local normal=b:CreateTexture(nil,"BACKGROUND");normal:SetAllPoints();normal:SetColorTexture(.16,.19,.23,1);b.fill=normal
     local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.85,.70,.40,.16)
     local line=b:CreateTexture(nil,"ARTWORK");line:SetPoint("BOTTOMLEFT");line:SetPoint("BOTTOMRIGHT");line:SetHeight(1);line:SetColorTexture(.39,.33,.23,1)
     b:SetNormalFontObject(GameFontHighlightSmall or "GameFontHighlightSmall")

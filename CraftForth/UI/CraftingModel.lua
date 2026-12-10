@@ -56,7 +56,7 @@ function M.Filter(rows,query,filter,favorites,pid,skill,sort)
             end
         end
         local pass=filter=="All" or (filter=="Learned" and learned==true) or (filter=="Unlearned" and learned==false)
-          or (filter=="Craftable" and learned==true and (r.live.craftable or 0)>0)
+          or (filter=="Craftable" and learned==true and (r.availability and (r.availability.state=="ready" or r.availability.state=="nativeReady") or not r.availability and (r.live.craftable or 0)>0))
           or (filter=="Skill-up" and learned==true and color and color~="gray")
           or (filter=="Favorites" and favorite) or filter==color
         if matches and pass then out[#out+1]=r end
@@ -69,7 +69,7 @@ function M.Filter(rows,query,filter,favorites,pid,skill,sort)
             local ac,bc=order[M.Color(a,skill)] or 5,order[M.Color(b,skill)] or 5
             if ac~=bc then return ac<bc end
         elseif sort=="Craftable" then
-            local ac,bc=a.live and a.live.craftable or -1,b.live and b.live.craftable or -1
+            local ac,bc=a.availability and (a.availability.count or -1) or a.live and a.live.craftable or -1,b.availability and (b.availability.count or -1) or b.live and b.live.craftable or -1
             if ac~=bc then return ac>bc end
         end
         if a.name~=b.name then return a.name<b.name end
@@ -138,6 +138,57 @@ function M.Group(rows,collapsed)
     for _,g in ipairs(order) do
         result[#result+1]={header=true,key=g.key,name=g.name,count=#g.rows}
         if not collapsed[g.key] then for _,r in ipairs(g.rows) do result[#result+1]=r end end
+    end
+    return result
+end
+
+-- Availability is computed from a single unlocked-bag snapshot and live recipe state.
+-- Native-only actions are explicitly separate from verified custom crafting.
+function M.Availability(row,stock,reserved,active)
+    local r=row.live
+    if not r or r.learned==nil then return {state="unknown",text="Reference"} end
+    if r.learned==false then return {state="unlearned",text="Unlearned"} end
+    if not active or not stock then return {state="unknown",text="Checking"} end
+    if type(r.cooldownRemaining)=="number" and r.cooldownRemaining>0 then return {state="blocked",text="Cooldown"} end
+    if not r.schematicComplete or type(r.slots)~="table" then return {state="unknown",text="Check recipe"} end
+    local req={}
+    local complex=false
+    for _,slot in ipairs(r.slots) do
+        if slot.required~=true or type(slot.options)~="table" or #slot.options~=1 or not slot.options[1].itemID or slot.options[1].currencyID or type(slot.quantity)~="number" or slot.quantity<1 then complex=true
+        else local id=slot.options[1].itemID;req[id]=(req[id] or 0)+slot.quantity end
+    end
+    local possible
+    for id,n in pairs(req) do
+        local free=math.max(0,(stock[id] or 0)-(reserved and reserved(id,row.id) or 0))
+        local count=math.floor(free/n);possible=possible and math.min(possible,count) or count
+    end
+    if possible==0 then return {state="missing",text="Need mats",count=0} end
+    if r.disabled==true then return {state="blocked",text="Unavailable"} end
+    if complex or r.special or r.recipeType~=1 or not r.outputItemID then
+        if r.canCraft==true and r.disabled==false and type(r.craftable)=="number" and r.craftable>0 then
+            return {state="nativeReady",text="Native UI",count=math.min(r.craftable,possible or r.craftable)}
+        end
+        return {state="blocked",text="Native UI"}
+    end
+    if r.canCraft~=true or r.disabled~=false then return {state="blocked",text="Unavailable"} end
+    if type(r.craftable)~="number" then return {state="unknown",text="Checking"} end
+    local n=math.min(math.floor(r.craftable),possible or math.floor(r.craftable))
+    if r.canCreateMultiple==false then n=math.min(n,1) end
+    if n>0 then return {state="ready",text="Make "..n,count=n} end
+    return {state="blocked",text="Unavailable"}
+end
+function M.AvailabilityGroups(rows,collapsed)
+    local order={{"ready","READY TO CRAFT"},{"nativeReady","NATIVE CRAFTING"},{"missing","NEED MATERIALS"},{"blocked","UNAVAILABLE"},{"unknown","NOT VERIFIED"},{"unlearned","NOT LEARNED"}}
+    local buckets={}
+    for _,row in ipairs(rows) do local k=row.availability and row.availability.state or "unknown";buckets[k]=buckets[k] or {};table.insert(buckets[k],row) end
+    local result={}
+    for _,g in ipairs(order) do
+        local bucket=buckets[g[1]]
+        if bucket and #bucket>0 then
+            local key="availability:"..g[1]
+            result[#result+1]={header=true,key=key,name=g[2],count=#bucket,state=g[1]}
+            if not collapsed[key] then for _,r in ipairs(bucket) do result[#result+1]=r end end
+        end
     end
     return result
 end

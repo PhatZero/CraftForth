@@ -300,7 +300,7 @@ function U:Details(row)
 end
 function U:Craft(all)
     if not self.row or not self.session or self.scan or self.delay then return end
-    if ns.Queue and ns.Queue.pending then self:Message("A queued craft is pending.");return end
+    if ns.Queue and (ns.Queue.run or ns.Queue.pending) then self:Message("A queued craft is active.");return end
     local ok,why=A.RequestCraft(self.row.id,all and self.max or self.qty,self.pid,settings().customCraft==true)
     self:Message(ok and "Craft requested; check game cast and inventory." or tostring(why))
 end

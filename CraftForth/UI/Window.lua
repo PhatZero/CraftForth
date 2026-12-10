@@ -45,8 +45,8 @@ local function fact(card,index,key,value,color)
     local row=card.rows[index]
     if not row then
         row=CreateFrame("Frame",nil,card)
-        row.key=label(row,"GameFontHighlightSmall");row.key:SetPoint("TOPLEFT",2,-3);row.key:SetPoint("RIGHT",row,"CENTER",-3,0);row.key:SetWordWrap(true);row.key:SetJustifyV("TOP");tint(row.key,muted)
-        row.value=label(row,"GameFontHighlight");row.value:SetPoint("TOPLEFT",row,"TOP",3,-2);row.value:SetPoint("RIGHT",-2,0);row.value:SetJustifyH("RIGHT");row.value:SetJustifyV("TOP");row.value:SetWordWrap(true)
+        row.key=label(row,"GameFontHighlightSmall");row.key:SetPoint("TOPLEFT",2,-3);row.key:SetPoint("TOPRIGHT",row,"TOP",-3,-3);row.key:SetWordWrap(true);row.key:SetJustifyV("TOP");tint(row.key,muted)
+        row.value=label(row,"GameFontHighlight");row.value:SetPoint("TOPLEFT",row,"TOP",3,-2);row.value:SetPoint("TOPRIGHT",-2,-2);row.value:SetJustifyH("RIGHT");row.value:SetJustifyV("TOP");row.value:SetWordWrap(true)
         card.rows[index]=row
     end
     row.key:SetText(key);row.value:SetText(value);tint(row.value,color or ivory)
@@ -269,10 +269,11 @@ function U:Details(row)
     self.row=row
     self.title:SetText(row and row.name or self.scan and "Loading recipes..." or "No recipes selected")
     local favorite=row and settings().favorites[M.Key(self.pid,row.id)]
-    self.favorite:SetText(favorite and "★ Favorited" or "☆ Favorite")
+    self.favorite:SetText(favorite and "Favorited" or "Favorite")
+    self.favoriteMark:SetColorTexture(favorite and .85 or .30,favorite and .70 or .33,favorite and .40 or .37,1)
     self.favorite:SetEnabled(row~=nil)
     self.queueAdd:SetEnabled(row~=nil and row.live~=nil and row.live.learned==true and row.live.schematicComplete==true)
-    self.queueQty:SetEnabled(row~=nil)
+    if self.queueQty.SetEnabled then self.queueQty:SetEnabled(row~=nil) end
     self.max=0
     local bag=A.Bags()
     local counts=bag and bag.counts
@@ -292,8 +293,7 @@ function U:Details(row)
         if c then info[#info+1]={"Difficulty",c:sub(1,1):upper()..c:sub(2),colors[c]} end
         if st then
             local function threshold(v,color) return "|cFF"..color..tostring(v or "—").."|r" end
-            info[#info+1]={"Skill thresholds",threshold(st.yellow,"E9C34F").."  /  "..threshold(st.green,"75BF7E").."  /  "..threshold(st.gray,"969FA9")}
-            if st.green then info[#info+1]={"Green threshold","Estimated",muted} end
+            info[#info+1]={"Skill (green est.)",threshold(st.yellow,"E9C34F").."  /  "..threshold(st.green,"75BF7E").."  /  "..threshold(st.gray,"969FA9")}
             if st.learnSkillHint then info[#info+1]={"Learning skill (hint)",tostring(st.learnSkillHint)} end
             if st.sourceHints and #st.sourceHints>0 then info[#info+1]={"Source",table.concat(st.sourceHints,", ")} end
             if st.tools and #st.tools>0 then info[#info+1]={"Tools",table.concat(st.tools,", ")} end
@@ -314,8 +314,7 @@ function U:Details(row)
         local cost,value,cash=M.Price(row,available,self.qty)
         local market={}
         if cost==nil and value==nil and cash==nil then
-            market[1]={"Price estimates","Unavailable",muted}
-            market[2]={"Market data","Scan AH in Market",muted}
+            market[1]={"No price estimates","Scan AH in Market",muted}
         else
             market[1]={"Material value",coin(cost),cost and ivory or muted}
             market[2]={"Additional cash",coin(cash),cash and ivory or muted}
@@ -323,9 +322,8 @@ function U:Details(row)
             if value and ns.Pricing then market[#market+1]={"After AH cut (est.)",coin(ns.Pricing.Net(value,ns.Pricing.Cut()))} end
             market[#market+1]={"Price details","See Market",muted}
         end
-        self.marketFacts:ClearAllPoints();self.marketFacts:SetPoint("TOPLEFT",self.recipeFacts,"BOTTOMLEFT",0,-9);self.marketFacts:SetPoint("TOPRIGHT",self.recipeFacts,"BOTTOMRIGHT",0,-9)
-        local h2=facts(self.marketFacts,market)
-        self.reagentCard:ClearAllPoints();self.reagentCard:SetPoint("TOPLEFT",self.marketFacts,"BOTTOMLEFT",0,-9);self.reagentCard:SetPoint("TOPRIGHT",self.marketFacts,"BOTTOMRIGHT",0,-9)
+        -- Keep required materials visible before secondary price estimates.
+        self.reagentCard:ClearAllPoints();self.reagentCard:SetPoint("TOPLEFT",self.recipeFacts,"BOTTOMLEFT",0,-9);self.reagentCard:SetPoint("TOPRIGHT",self.recipeFacts,"BOTTOMRIGHT",0,-9)
         self.reagentCard.heading:SetText("REAGENTS  /  IN BAGS")
         self.reagentNote:SetText(source=="live" and "Owned / Required   •   Current craft quantity" or "Reference ingredients   •   Verify in game")
         local y=52
@@ -351,7 +349,7 @@ function U:Details(row)
             btn.name:SetText((slot.required==false and "Optional: " or "")..(#names>0 and table.concat(names," / ") or "Unknown reagent"))
             btn.count:SetText((have~=nil and tostring(have) or "—").." / "..need)
             tint(btn.count,have and have>=need and colors.green or have and {.96,.40,.39} or muted)
-            local height=math.max(42,btn.name:GetStringHeight()+12)
+            local height=math.max(38,btn.name:GetStringHeight()+12)
             btn:SetHeight(height)
             itemTooltip(btn,one)
             if one and ns.Inventory then
@@ -363,12 +361,14 @@ function U:Details(row)
                     GameTooltip:Show()
                 end)
             end
-            btn:Show();y=y+height+5
+            btn:Show();y=y+height+4
         end
         for i=#slots+1,#self.reagents do self.reagents[i]:Hide() end
         self.noReagents:SetShown(#slots==0)
         if #slots==0 then y=y+25 end
         self.reagentCard:SetHeight(y+5)
+        self.marketFacts:ClearAllPoints();self.marketFacts:SetPoint("TOPLEFT",self.reagentCard,"BOTTOMLEFT",0,-9);self.marketFacts:SetPoint("TOPRIGHT",self.reagentCard,"BOTTOMRIGHT",0,-9)
+        local h2=facts(self.marketFacts,market)
         self.infoChild:SetHeight(h1+h2+y+31)
     else
         for _,btn in ipairs(self.reagents) do btn:Hide() end
@@ -454,12 +454,12 @@ function U:Build()
     local headerCard=CreateFrame("Frame",nil,right);headerCard:SetPoint("TOPLEFT",7,-7);headerCard:SetPoint("TOPRIGHT",-7,-7);headerCard:SetHeight(116);bg(headerCard,.072,.087,.111);trim(headerCard,bronze);accent(headerCard,gold)
     self.output=CreateFrame("Button",nil,headerCard);self.output:SetSize(52,52);self.output:SetPoint("TOPLEFT",10,-11);bg(self.output,.025,.031,.041);trim(self.output,gold)
     self.icon=self.output:CreateTexture(nil,"ARTWORK");self.icon:SetPoint("TOPLEFT",3,-3);self.icon:SetPoint("BOTTOMRIGHT",-3,3);self.icon:SetTexCoord(.06,.94,.06,.94)
-    self.title=label(headerCard,"GameFontNormalLarge");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",10,-2);self.title:SetPoint("TOPRIGHT",-10,-13);self.title:SetWordWrap(true);tint(self.title,gold)
+    self.title=label(headerCard,"GameFontNormalLarge");self.title:SetPoint("TOPLEFT",self.output,"TOPRIGHT",10,-2);self.title:SetPoint("TOPRIGHT",-10,-13);self.title:SetWordWrap(true);if self.title.SetMaxLines then self.title:SetMaxLines(2) end;tint(self.title,gold)
     self.recipeMeta=label(headerCard,"GameFontHighlightSmall");self.recipeMeta:SetPoint("BOTTOMLEFT",self.output,"BOTTOMRIGHT",10,0);self.recipeMeta:SetPoint("RIGHT",-10,0);self.recipeMeta:SetWordWrap(false);tint(self.recipeMeta,muted)
-    self.favorite=button(headerCard,"☆ Favorite",105,25,function()
+    self.favorite=button(headerCard,"Favorite",105,25,function()
         if not self.row then return end
         local k=M.Key(self.pid,self.row.id);s.favorites[k]=not s.favorites[k] or nil;self:RefreshList()
-    end);self.favorite:SetPoint("BOTTOMLEFT",10,10);trim(self.favorite,{.30,.33,.37})
+    end);self.favorite:SetPoint("BOTTOMLEFT",10,10);trim(self.favorite,{.30,.33,.37});self.favoriteMark=self.favorite:CreateTexture(nil,"ARTWORK");self.favoriteMark:SetPoint("TOPLEFT",1,-1);self.favoriteMark:SetPoint("TOPRIGHT",-1,-1);self.favoriteMark:SetHeight(2);self.favoriteMark:SetColorTexture(.30,.33,.37,1)
     self.queueQty=CreateFrame("EditBox",nil,headerCard,"InputBoxTemplate");self.queueQty:SetSize(44,25);self.queueQty:SetAutoFocus(false);self.queueQty:SetNumeric(true);self.queueQty:SetMaxLetters(5);self.queueQty:SetText("1");self.queueQty:SetPoint("LEFT",self.favorite,"RIGHT",12,0)
     local qlabel=label(headerCard,"GameFontHighlightSmall");qlabel:SetPoint("BOTTOMLEFT",self.queueQty,"TOPLEFT",0,1);qlabel:SetText("Queue qty");tint(qlabel,muted)
     self.queueQty:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)

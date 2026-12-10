@@ -1,3 +1,10 @@
+# 1.0a8 — Premium recipe detail panel
+
+- Gold-trimmed recipe header, larger framed item icons, distinct learning state, favorite indicator and queue controls.
+- Replace cramped raw metadata with aligned recipe facts, colored skill thresholds and readable market estimates; collapse wholly unknown prices into one prompt.
+- Prioritize individually framed reagent rows with colored owned/required counts and retained inventory tooltips.
+- One scrolling detail region; pinned crafting footer. Correct recipe list row alignment. Keep existing queue and native crafting behavior.
+
 # 1.0a7 — Continuous crafting queue
 
 - Start queue requests the available batch, tracks confirmed casts, then advances to the next saved recipe using the native API when allowed.

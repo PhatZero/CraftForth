@@ -4,7 +4,8 @@ local U={}
 ns.UI=U
 local gold={.85,.70,.40}
 local colors={orange={1,.50,.15},yellow={1,.83,.22},green={.40,.80,.42},gray={.58,.62,.65}}
-local filters={"Learned","All","Craftable","Skill-up","Favorites","Unlearned","orange","yellow","green","gray"}
+local filters={"Learned","Craftable","All","Skill-up","Favorites","Unlearned","orange","yellow","green","gray"}
+local availabilityColors={ready={.45,.86,.54},nativeReady={.52,.72,.91},missing={.86,.50,.45},blocked={.64,.67,.70},unknown={.58,.62,.67},unlearned={.58,.62,.67}}
 local sorts={"Name","Difficulty","Craftable"}
 local function tint(fs,c) fs:SetTextColor(unpack(c or {.86,.88,.90})) end
 local function label(parent,template)
@@ -231,18 +232,34 @@ function U:RefreshList()
     self.heading:SetText(p or (ctx and ctx.name) or ("Profession "..tostring(self.pid)))
     self.skillText:SetText(rank and max and (rank.." / "..max) or "Skill unknown")
     self.progress:SetMinMaxValues(0,math.max(1,max or 1));self.progress:SetValue(rank or 0)
-    self.rows=M.Filter(M.Rows(self.pid,ctx and self.live or nil),self.search:GetText(),self.filter,settings().favorites,self.pid,rank,self.sort)
+    local rows=M.Rows(self.pid,ctx and self.live or nil)
+    local stock
+    local bags=A.Bags()
+    if bags and type(bags.items)=="table" then
+        stock={};for _,item in ipairs(bags.items) do if item.locked==false then stock[item.itemID]=(stock[item.itemID] or 0)+item.count end end
+    end
+    local active=self.session and ctx~=nil and not self.scan and not self.delay and ctx.linked~=true and ctx.guild~=true and ctx.npc~=true and ctx.guildMember~=true
+    local ready,native=0,0
+    for _,row in ipairs(rows) do
+        row.availability=M.Availability(row,stock,function(id,rid) return ns.Inventory and ns.Inventory.Reserved(id,"recipe:"..M.Key(self.pid,rid)) or 0 end,active)
+        if row.availability.state=="ready" then ready=ready+1 elseif row.availability.state=="nativeReady" then native=native+1 end
+    end
+    self.rows=M.Filter(rows,self.search:GetText(),self.filter,settings().favorites,self.pid,rank,self.sort)
     self.collapsed=self.collapsed or {}
-    self.displayRows=M.Group(self.rows,self.collapsed)
+    self.displayRows=settings().groupByCategory and M.Group(self.rows,self.collapsed) or M.AvailabilityGroups(self.rows,self.collapsed)
+    self.readySummary:SetText(active and stock and (ready.." ready"..(native>0 and ("  •  "..native.." native") or "")) or "Availability not verified")
+    tint(self.readySummary,ready>0 and availabilityColors.ready or muted)
     self.offset=math.max(0,math.min(self.offset,math.max(0,#self.displayRows-#self.buttons)))
     self.count:SetText(#self.rows.." recipes")
     for i,b in ipairs(self.buttons) do
         local r=self.displayRows[self.offset+i]
         b.row=r
         if r and r.header then
-            b.name:SetText((self.collapsed[r.key] and "+ " or "- ")..r.name)
-            tint(b.name,gold);b.value:SetText(tostring(r.count));b.selection:SetShown(false)
-            b.icon:Hide();b:Show()
+            local category=r.state and r.name or (r.name:match("([^/]+)$") or r.name):match("^%s*(.-)%s*$")
+            b.name:SetText((self.collapsed[r.key] and "+  " or "−  ")..category)
+            tint(b.name,r.state and availabilityColors[r.state] or gold);b.value:ClearAllPoints();b.value:SetPoint("RIGHT",-8,0);b.value:SetText(tostring(r.count));tint(b.value,muted);b.selection:SetShown(false)
+            b.name:ClearAllPoints();b.name:SetPoint("LEFT",8,0);b.name:SetPoint("RIGHT",-36,0)
+            b.icon:Hide();b.iconMount:Hide();b.difficulty:Hide();b.stateBG:Hide();b.headerBG:Show();b.rowBG:Hide();b:Show()
         elseif r then
             local item=r.live and r.live.outputItemID or r.static and r.static.outputItemID
             b.icon:SetTexture(r.live and r.live.icon or item and A.Call(C_Item,"GetItemIconByID",item) or 134400);b.icon:Show()
@@ -250,8 +267,13 @@ function U:RefreshList()
             b.name:SetText((favorite and "* " or "")..r.name)
             local learned=r.live and r.live.learned
             local c=M.Color(r,rank)
-            tint(b.name,colors[c])
-            b.value:SetText(learned==true and ("["..tostring(r.live.craftable or "?").."]") or learned==false and "Unlearned" or "Reference")
+            tint(b.name,learned==true and ivory or muted)
+            b.name:ClearAllPoints();b.name:SetPoint("LEFT",42,7);b.name:SetPoint("RIGHT",-8,7)
+            local av=r.availability or {state="unknown",text="Reference"}
+            local status=av.state=="nativeReady" and ("Native UI  ·  "..av.count) or av.text
+            b.value:ClearAllPoints();b.value:SetPoint("BOTTOMRIGHT",-8,5);b.value:SetText(status);tint(b.value,availabilityColors[av.state] or muted)
+            b.difficulty:SetText(c and (c:sub(1,1):upper()..c:sub(2)) or "");tint(b.difficulty,colors[c] or muted)
+            b.difficulty:Show();b.stateBG:Show();b.headerBG:Hide();b.rowBG:Show();b.iconMount:Show()
             b.selection:SetShown(r.id==self.selected)
             b:Show()
         else b:Hide() end
@@ -435,18 +457,22 @@ function U:Build()
     self.search=CreateFrame("EditBox",nil,list,"InputBoxTemplate");self.search:SetAutoFocus(false);self.search:SetHeight(24);self.search:SetPoint("TOPLEFT",10,-48);self.search:SetPoint("TOPRIGHT",-10,-48);self.search:SetMaxLetters(100)
     self.search:SetScript("OnTextChanged",function() if self.count then self.offset=0;self:RefreshList() end end)
     self.search:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
-    local filter=button(list,"Learned",110,24,function(b)
+    local filter=button(list,"Learned",84,24,function(b)
         local i=1;for k,v in ipairs(filters) do if v==self.filter then i=k end end
-        self.filter=filters[i%#filters+1];b:SetText(self.filter);self.offset=0;self:RefreshList()
+        self.filter=filters[i%#filters+1];b:SetText(self.filter=="Craftable" and "Can make" or self.filter);self.offset=0;self:RefreshList()
     end);filter:SetPoint("TOPLEFT",6,-78);self.filterButton=filter
-    local sort=button(list,"Name",94,24,function(b)
+    local sort=button(list,"Name",78,24,function(b)
         local i=1;for k,v in ipairs(sorts) do if v==self.sort then i=k end end
         self.sort=sorts[i%#sorts+1];b:SetText(self.sort);self:RefreshList()
     end);sort:SetPoint("LEFT",filter,"RIGHT",4,0)
+    local group=button(list,s.groupByCategory and "By type" or "By status",86,24,function(b)
+        s.groupByCategory=not s.groupByCategory;b:SetText(s.groupByCategory and "By type" or "By status");self.offset=0;self:RefreshList()
+    end);group:SetPoint("LEFT",sort,"RIGHT",4,0)
+    self.readySummary=label(list,"GameFontHighlightSmall");self.readySummary:SetPoint("TOPLEFT",10,-111);self.readySummary:SetPoint("TOPRIGHT",-10,-111);self.readySummary:SetWordWrap(false)
     self.count=label(list,"GameFontHighlightSmall");self.count:SetPoint("BOTTOMLEFT",8,9)
     local prev=button(list,"<",28,21,function() self.offset=math.max(0,self.offset-#self.buttons);self:RefreshList() end);prev:SetPoint("BOTTOMRIGHT",-40,5)
     local nextb=button(list,">",28,21,function() self.offset=self.offset+#self.buttons;self:RefreshList() end);nextb:SetPoint("BOTTOMRIGHT",-8,5)
-    local area=CreateFrame("Frame",nil,list);area:SetPoint("TOPLEFT",5,-110);area:SetPoint("BOTTOMRIGHT",-5,32);area:EnableMouseWheel(true)
+    local area=CreateFrame("Frame",nil,list);area:SetPoint("TOPLEFT",5,-132);area:SetPoint("BOTTOMRIGHT",-5,32);area:EnableMouseWheel(true)
     area:SetScript("OnMouseWheel",function(_,delta) self.offset=self.offset-delta*3;self:RefreshList() end)
     self.area=area
     -- Premium recipe header, anchored controls and one scrollable content region.
@@ -490,17 +516,22 @@ function U:Build()
     local gt=grip:CreateTexture(nil,"ARTWORK");gt:SetAllPoints();gt:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetScript("OnMouseDown",function() f:StartSizing("BOTTOMRIGHT") end);grip:SetScript("OnMouseUp",function() f:StopMovingOrSizing();self:Persist() end)
     function self:Layout()
-        local n=math.max(1,math.floor(area:GetHeight()/30))
+        local n=math.max(1,math.floor(area:GetHeight()/43))
         self.buttons=self.buttons or {}
         for i=1,n do
             local b=self.buttons[i] or (self.rowPool and self.rowPool[i])
             if b then self.buttons[i]=b;if self.rowPool then self.rowPool[i]=nil end end
             if not b then
-                b=CreateFrame("Button",nil,area);b:SetHeight(29)
-                b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(23,23);b.icon:SetPoint("LEFT",5,0)
-                b.name=label(b,"GameFontHighlightSmall");b.name:SetPoint("LEFT",34,0);b.name:SetPoint("RIGHT",-75,0);b.name:SetWordWrap(false)
-                b.value=label(b,"GameFontHighlightSmall");b.value:SetPoint("RIGHT",-4,0)
-                b.selection=b:CreateTexture(nil,"BACKGROUND");b.selection:SetAllPoints();b.selection:SetColorTexture(.30,.24,.13,1)
+                b=CreateFrame("Button",nil,area);b:SetHeight(40)
+                b.rowBG=bg(b,.12,.15,.19);b.headerBG=b:CreateTexture(nil,"BACKGROUND",nil,1);b.headerBG:SetAllPoints();b.headerBG:SetColorTexture(.075,.09,.12,1)
+                b.selection=b:CreateTexture(nil,"BACKGROUND",nil,2);b.selection:SetAllPoints();b.selection:SetColorTexture(.28,.23,.15,1)
+                local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(.85,.70,.40,.10)
+                b.iconMount=CreateFrame("Frame",nil,b);b.iconMount:SetSize(32,32);b.iconMount:SetPoint("LEFT",5,0);bg(b.iconMount,.035,.04,.05);trim(b.iconMount,bronze)
+                b.icon=b.iconMount:CreateTexture(nil,"ARTWORK");b.icon:SetPoint("TOPLEFT",2,-2);b.icon:SetPoint("BOTTOMRIGHT",-2,2);b.icon:SetTexCoord(.06,.94,.06,.94)
+                b.name=label(b,"GameFontHighlight");b.name:SetWordWrap(false)
+                b.value=label(b,"GameFontHighlightSmall");b.value:SetJustifyH("RIGHT")
+                b.difficulty=label(b,"GameFontHighlightSmall");b.difficulty:SetPoint("BOTTOMLEFT",42,5)
+                b.stateBG=b:CreateTexture(nil,"ARTWORK");b.stateBG:SetPoint("BOTTOMLEFT",1,1);b.stateBG:SetPoint("BOTTOMRIGHT",-1,1);b.stateBG:SetHeight(1);b.stateBG:SetColorTexture(.28,.31,.35,1)
                 b:SetScript("OnClick",function(btn) if btn.row then if btn.row.header then self.collapsed[btn.row.key]=not self.collapsed[btn.row.key] else self.selected=btn.row.id;self.qty=1 end;self:RefreshList() end end)
                 b:SetScript("OnEnter",function(btn) if btn.row and GameTooltip then
                     local id=btn.row.live and btn.row.live.outputItemID or btn.row.static and btn.row.static.outputItemID
@@ -508,7 +539,7 @@ function U:Build()
                 end end);b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
                 self.buttons[i]=b
             end
-            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*30);b:SetPoint("TOPRIGHT",0,-(i-1)*30)
+            b:ClearAllPoints();b:SetPoint("TOPLEFT",0,-(i-1)*43);b:SetPoint("TOPRIGHT",0,-(i-1)*43)
         end
         for i=#self.buttons,n+1,-1 do self.buttons[i]:Hide();self.rowPool=self.rowPool or {};self.rowPool[i]=self.buttons[i];self.buttons[i]=nil end
         infoChild:SetWidth(math.max(100,infoScroll:GetWidth()))
@@ -553,9 +584,10 @@ function U:Start()
         end
         if ns.Inventory and self.inventoryRevision~=ns.Inventory.revision then
             self.inventoryRevision=ns.Inventory.revision
-            if self.materials and self.materials:IsShown() then self:RefreshMaterials() elseif not self.scan then self.detailDirty=true end
+            if self.materials and self.materials:IsShown() then self:RefreshMaterials() end
+            if not self.scan then self.listDirty=true end
         end
-        if self.scan then self:ScanTick() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
+        if self.scan then self:ScanTick() elseif self.listDirty then self.listDirty=false;self.detailDirty=false;self:RefreshList() elseif self.detailDirty then self.detailDirty=false;self:Details(self.row) end
         if self.LevelingTick then self:LevelingTick(elapsed) end
         if self.ProfitTick then self:ProfitTick(elapsed) end
         if self.DiscoveryTick then self:DiscoveryTick(elapsed) end
